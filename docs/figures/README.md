@@ -30,6 +30,8 @@ The script needs NumPy, SciPy, Matplotlib and Pillow, and imports the `dialdet` 
 | [fig17](fig17_results_mechanisms.png) | factorial, oracle evidence, identity diagnostics | Sec. 3 and Table F4 |
 | [fig18](fig18_results_cost.png) | certificate status and decode time | Tables F2 and F3 |
 | [fig19](fig19_qualitative_pipeline.png) | compare4 qualitative job | diagram of `qualitative/` |
+| [fig20](fig20_decoder_catalogue.png) | the thirteen methods with their rules and development grids | diagram of `dialdet/decoders.py` and Table E2 |
+| [fig21](fig21_comparison_job.png) | decoder comparison job | diagram of `comparison/` |
 | [qualitative/](qualitative/) | seven annotated compare4 scenes and a reading guide | headers, brackets and callouts drawn over the strips in `qualitative/source/`, which are kept unmodified; identical panels are detected by exact pixel comparison |
 
 Colours follow one order throughout: teal for DIAL-Det, then amber, violet and red, with greys for baselines and context. In the qualitative strips, green and red keep their matched and unmatched meaning.

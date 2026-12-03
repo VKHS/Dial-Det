@@ -138,7 +138,7 @@ Contexts must match exactly, including units and protocol. Missing generated ent
 
 Unsealed risk records support bounds-only diagnostics. Predictions without policy bindings support numerical membership audits with unverified policy identity. Policy-bound workflows require matching source, settings, candidates and recorded artifacts. Keep the implementation fixed throughout collection and family scoring, and use separate directories for distinct experiments.
 
-The optional `dpp_kernel` / `dpp_map` Python helpers are untuned and absent from default CLI comparison outputs. Development selection of scale/ridge and the intended benchmark protocol are still required.
+DPP-MAP* and the other comparison decoders run through `infer --decoders` with the configurations chosen by `tune-decoders`; [comparison/README.md](../comparison/README.md) documents `DECODER_MODELS.json`, `DECODER_TUNING.json`, the `own_scores` and `decode_seconds` fields of prediction rows, the `--track` option of `evaluate` and the `COMPARISON.json` table.
 
 Arrhenius uses account `naiss2025-5-643-gpu`, storage base `/nobackup/proj/disk/naiss2025-6-428/from-alvis/tnnls`, code under `code/dialdet_reconstruction` and environment under `code/venv_arrhenius_gh200`. The shell supports `collect-risk`, `score-family`, `tune-local`, `paired-statistics`; use `DIAL_POLICY_RECORDS`, `DIAL_DEV_ANNOTATIONS`, `DIAL_STATISTICS_SPEC` as applicable. `DIAL_BUDGET`/`DIAL_CONFIG` configure collection, not registered-family scoring. Direct CPU analysis commands need no GPU allocation. See [the Arrhenius guide](../README_ARRHENIUS.txt) for modules and exact launch examples.
 

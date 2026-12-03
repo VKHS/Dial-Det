@@ -189,11 +189,11 @@ The `paired-statistics` command checks complete held-out audit populations and m
 
 The primary contrast is method A minus method B. The reported primary 95% interval is the observed contrast plus/minus 1.96 times the bootstrap standard error; a percentile interval is included as a diagnostic. The default is 2000 replicates. At least two unique encoder seeds are required; the report explicitly records whether five were supplied. All quantities are fractions. The exact input schema and JSON output fields are in `docs/EXPERIMENTS.md`.
 
-The statistics command supports both all images and the fixed high-pressure audit subset. Official CrowdHuman/CityPersons metric bootstrapping remains external. Holm adjustment is available through the Python helper. A full multiplicity-adjusted study requires its declared comparison family and measured statistics.
+The statistics command supports both all images and the fixed high-pressure audit subset. Official CrowdHuman/CityPersons metric bootstrapping remains external. `decoder-report` applies Holm adjustment within each budget-and-metric family of paired tests.
 
-### Optional DPP control helper
+### DPP-MAP* and the comparison decoders
 
-`dialdet.baselines.dpp_kernel` symmetrizes a similarity matrix, projects it onto the positive-semidefinite cone, adds a positive ridge, normalizes its diagonal and applies quality scaling. `dpp_map` greedily maximizes the log determinant up to K, stopping when no positive gain remains; the empty set is allowed. `scale`, `ridge` and `epsilon` are exposed with defaults 1, 1e-4 and 1e-8. The helper is deliberately absent from the CLI's default control results until its settings are chosen on development data and the intended comparison protocol is implemented. Availability of this helper is not a reproduction of the manuscript's tuned DPP-MAP* study.
+`dialdet.baselines.dpp_kernel` symmetrizes a similarity matrix, projects it onto the positive-semidefinite cone, adds a positive ridge, normalizes its diagonal and applies quality scaling. `dpp_map` greedily maximizes the log determinant up to K, stopping when no positive gain remains; the empty set is allowed. `dialdet.decoders.dpp_map_star` builds the same kernel from a projection computed once per image and runs the identical greedy MAP with incremental Cholesky updates, so the 24 development configurations of $(\zeta,\text{ridge})$ cost one eigendecomposition per image. `dialdet.decoders` holds all eleven comparison decoders of Table 2 with their Table E2 grids; `dialdet.learned_decoders` holds the two fitted ones. [comparison/README.md](comparison/README.md) describes each decision rule and its reference choices.
 
 ### Run evidence and release verification
 

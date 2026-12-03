@@ -22,7 +22,10 @@ from .data import (atomic_json, load_manifest, manifest_document, make_crossfit_
 from .metrics import audit_record, summarize_audits, coco_predictions, official_coco_evaluation
 from .solver import SolverConfig, allocate, greedy_allocate
 from .certificate import check_certificate
-from .baselines import local_rule, nms, soft_nms
+from .baselines import local_rule
+from .decoders import (COMPARISON_DECODERS, DECODERS, DEFAULT_METHODS, LEARNED_DECODERS,
+                       EVIDENCE_DECODERS, expand_methods, prepare as prepare_decoder,
+                       select as select_decoder, validate_config)
 from .artifacts import (invocation_inputs, relative_artifact, verify_run,
                         write_run_manifest)
 from .provenance import (build_complete_policy, candidate_semantic_hash,
@@ -140,9 +143,40 @@ def train_command(args):
     return result
 
 
+def _decoder_inputs(args, methods):
+    tuned, tuning_sha = {}, None
+    if getattr(args, "decoder_tuning", None):
+        from .comparison import load_decoder_tuning
+        tuned, _ = load_decoder_tuning(args.decoder_tuning)
+        tuning_sha = sha256_file(args.decoder_tuning)
+        if "local" in tuned and getattr(args, "fallback_threshold", None) is None:
+            args.fallback_threshold = tuned["local"]["threshold"]
+    learned = [name for name in methods if name in LEARNED_DECODERS]
+    models, models_sha = {}, None
+    if learned:
+        if not getattr(args, "decoder_models", None):
+            raise ValueError("Learned decoders need --decoder-models written by fit-decoders")
+        from .comparison import MODELS_FILE, load_decoder_models
+        models, _ = load_decoder_models(args.decoder_models, learned)
+        models_sha = sha256_file(Path(args.decoder_models) / MODELS_FILE)
+    return tuned, tuning_sha, models, models_sha
+
+
+def _decoder_control(method, configuration, source, tuning_sha, models_sha):
+    if method == "greedy":
+        return {"objective": "same_F", "stop": "nonpositive_marginal"}
+    return {"decoder": method, "label": DECODERS[method]["label"], "evidence": DECODERS[method]["evidence"],
+            "configuration": configuration, "configuration_source": source, "class_consistent": True,
+            "tuning_sha256": tuning_sha if source == "development_tuned" else None,
+            "models_sha256": models_sha if method in LEARNED_DECODERS else None,
+            "membership_track_scores": "restored_native_scores"}
+
+
 def infer_command(args):
     from .training import load_evidence_checkpoint, predict_record
     _device_check(args.device)
+    methods = expand_methods(getattr(args, "decoders", None) or DEFAULT_METHODS)
+    tuned, tuning_sha, models, models_sha = _decoder_inputs(args, methods)
     records = load_manifest(args.manifest, args.role)
     if not records:
         raise ValueError(f"No records with role={args.role}")
@@ -157,37 +191,39 @@ def infer_command(args):
     dev_ids = set(map(str, metadata.get("dev_image_ids", [])))
     if args.role in ("audit", "calibration") and {r.image_id for r in records} & (train_ids | dev_ids):
         raise ValueError("Inference population overlaps the checkpoint's fitting/tuning images")
+    configurations, sources = {}, {}
+    for name in methods:
+        if name == "local":
+            configurations[name] = validate_config("local", {"threshold": config.fallback_threshold})
+            sources[name] = "development_tuned" if "local" in tuned else "solver_fallback_threshold"
+        elif name in DECODERS:
+            configurations[name] = tuned.get(name, validate_config(name))
+            sources[name] = "development_tuned" if name in tuned else "published_default"
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     policy_files, policies = {}, {}
     for budget in args.budgets:
         base = build_complete_policy(records, args.checkpoint, metadata, config, budget, quality_mode,
                                      matching_iou=getattr(args, "iou", .5))
-        for method in ("dialdet", "local", "greedy", "nms", "soft_nms"):
+        for method in methods:
             policy = copy.deepcopy(base)
             if method != "dialdet":
                 policy["definition"]["method"] = method + "_control"
-                policy["definition"]["control"] = {
-                    "local": {"threshold": config.fallback_threshold, "evidence": "q,r"},
-                    "greedy": {"objective": "same_F", "stop": "nonpositive_marginal"},
-                    "nms": {"iou_threshold": .5, "score_floor": .001, "class_consistent": True},
-                    "soft_nms": {"sigma": .5, "score_floor": .001, "class_consistent": True,
-                                 "membership_track_scores": "restored_native_scores"},
-                }[method]
+                policy["definition"]["control"] = _decoder_control(method, configurations.get(method),
+                                                                   sources.get(method), tuning_sha, models_sha)
                 policy["policy_sha256"] = canonical_sha256(policy["definition"])
                 policy["binding_sha256"] = canonical_sha256({"policy_sha256": policy["policy_sha256"],
                           "population_sha256": policy["population"]["population_sha256"]})
             relative = f"policies/{method}_K{budget}.json"
             atomic_json(output / relative, policy)
             policy_files[(method, budget)], policies[(method, budget)] = relative, policy
-    predictions, summaries = [], []
+    predictions = []
     for number, record in enumerate(records):
         start = time.perf_counter()
         evidence = predict_record(record, model, temperature=temperature, p=config.p,
                                   quality_mode=quality_mode, device=args.device)
         evidence_seconds = time.perf_counter() - start
         q, r = np.asarray(evidence["q"], dtype=np.float64), np.asarray(evidence["r"], dtype=np.float64)
-        # Recompute in allocator precision from the calibrated, unthresholded affinities.
         mass = np.power(r, config.p).sum(axis=0)
         tag = f"{number:06d}_{record_hash(record)[:12]}"
         evidence_path = output / "evidence" / f"{tag}.npz"
@@ -197,29 +233,45 @@ def infer_command(args):
                             overlap=evidence["overlap"], rescue=evidence["rescue"])
         evidence_hash = sha256_file(evidence_path)
         semantic_hash = candidate_semantic_hash(record)
+        contexts, prepared_seconds = {}, {}
+        for name in methods:
+            if name in DECODERS:
+                start = time.perf_counter()
+                contexts[name] = prepare_decoder(name, record, {"q": q, "r": r}, models)
+                prepared_seconds[name] = time.perf_counter() - start
         for budget in args.budgets:
-            result = allocate(q, r, int(budget), record.ids.tolist(), config, mass,
-                              image_id=record.image_id, candidate_export_hash=record_hash(record))
-            cert_path = output / "certificates" / f"{tag}_K{budget}.json"
-            atomic_json(cert_path, result["certificate"])
-            methods = {"dialdet": (result["selected"], result["status"]),
-                       "local": (local_rule(q, r, budget, config.fallback_threshold, record.ids), "local_baseline"),
-                       "greedy": (greedy_allocate(q, r, budget, record.ids, config, mass)["selected"], "greedy_baseline"),
-                       "nms": (nms(record, budget), "nms_baseline"),
-                       "soft_nms": (soft_nms(record, budget)[0], "soft_nms_baseline")}
-            for method, (selected, status) in methods.items():
-                # Immutable membership interface. Native scores are always restored.
+            outputs = {}
+            if "dialdet" in methods:
+                result = allocate(q, r, int(budget), record.ids.tolist(), config, mass,
+                                  image_id=record.image_id, candidate_export_hash=record_hash(record))
+                cert_path = output / "certificates" / f"{tag}_K{budget}.json"
+                atomic_json(cert_path, result["certificate"])
+                outputs["dialdet"] = (result["selected"], result["status"], q,
+                                      result.get("timings", {}).get("total_seconds", None))
+            if "greedy" in methods:
+                start = time.perf_counter()
+                chosen = greedy_allocate(q, r, budget, record.ids, config, mass)["selected"]
+                outputs["greedy"] = (chosen, "greedy_baseline", None, time.perf_counter() - start)
+            for name, context in contexts.items():
+                start = time.perf_counter()
+                chosen, own = select_decoder(context, budget, configurations[name])
+                outputs[name] = (chosen, name + "_baseline", own,
+                                 prepared_seconds[name] + time.perf_counter() - start)
+            for method in methods:
+                selected, status, own, seconds = outputs[method]
                 row = {"image_id": record.image_id, "K": int(budget), "method": method,
                        "selected_indices": [int(i) for i in selected],
                        "selected_ids": record.ids[selected].tolist(),
                        "boxes": record.boxes[selected].tolist(), "classes": record.classes[selected].tolist(),
                        "native_scores": record.scores[selected].tolist(), "status": status,
                        "candidate_export_hash": record_hash(record), "evidence_seconds": evidence_seconds,
-                       "candidate_semantic_hash": semantic_hash,
+                       "decode_seconds": seconds, "candidate_semantic_hash": semantic_hash,
                        "track": "membership_native_scores", "evidence": str(evidence_path.relative_to(output)),
                        "evidence_sha256": evidence_hash, "policy": policy_files[(method, budget)],
                        "policy_sha256": policies[(method, budget)]["policy_sha256"],
                        "policy_binding_sha256": policies[(method, budget)]["binding_sha256"]}
+                if own is not None:
+                    row["own_scores"] = [float(value) for value in np.asarray(own)[selected]]
                 if method == "dialdet":
                     row.update(objective=result["objective"], gap=result["gap"],
                                certificate=str(cert_path.relative_to(output)),
@@ -238,10 +290,27 @@ def infer_command(args):
                "quality_mode": quality_mode, "temperature": temperature, "role": args.role,
                "policy_schema": "dialdet-complete-policy-v1", "policies": list(policy_files.values()),
                "is_synthetic": classify_synthetic(manifest_document(args.manifest), records),
-               "scores": "native detector scores preserved",
-               "baseline_note": "NMS/Soft-NMS use documented default controls; local is tuned only if a tuning file was supplied. No eleven-baseline reproduction is claimed."}
+               "scores": "native detector scores preserved; own_scores hold each method's output scores",
+               "methods": methods, "decoder_configurations": configurations,
+               "decoder_configuration_sources": sources, "decoder_tuning_sha256": tuning_sha,
+               "decoder_models_sha256": models_sha}
     atomic_json(output / "INFERENCE.json", summary)
     return summary
+
+
+def _track_scores(record, selected, row, track):
+    if track == "membership":
+        return None
+    if track != "complete":
+        raise ValueError("--track must be membership or complete")
+    scores = record.scores.astype(np.float64).copy()
+    own = row.get("own_scores")
+    if own is not None:
+        own = np.asarray(own, dtype=np.float64)
+        if own.shape != (len(selected),) or not np.isfinite(own).all() or np.any((own < 0) | (own > 1)):
+            raise ValueError("own_scores must hold one probability per selected candidate")
+        scores[np.asarray(selected, dtype=np.int64)] = own
+    return scores
 
 
 def evaluate_command(args):
@@ -349,11 +418,12 @@ def evaluate_command(args):
                     raise ValueError("Certificate does not bind the selected set and saved evidence: " +
                                      str(audit["matching_miss_bound"]["reason"]))
         groups.setdefault(key, []).append(audit)
+        scores = _track_scores(record, selected, row, getattr(args, "track", "membership"))
         if coco_annotations:
-            coco_groups.setdefault(key, []).extend(coco_predictions(record, selected))
+            coco_groups.setdefault(key, []).extend(coco_predictions(record, selected, scores))
         if export_crowd:
             from .crowdhuman import crowdhuman_predictions
-            crowd_groups.setdefault(key, []).append(crowdhuman_predictions(record, selected))
+            crowd_groups.setdefault(key, []).append(crowdhuman_predictions(record, selected, scores))
     if not groups:
         raise ValueError("No predictions to evaluate")
     if len(binding_states) != 1:
@@ -393,7 +463,7 @@ def evaluate_command(args):
     result = {"results": report, "prediction_sha256": sha256_file(path),
               "dataset": dataset,
               "policy_binding": "verified" if binding_states == {True} else "legacy_numerical_only",
-              "matching_iou": args.iou,
+              "matching_iou": args.iou, "track": getattr(args, "track", "membership"),
               "is_synthetic": classify_synthetic(manifest_document(args.manifest), records.values()),
               "note": "Pooled shortfall and mean image shortfall have different denominators. No manuscript results are filled in."}
     from .metrics import summarize_high_pressure
@@ -463,6 +533,73 @@ def tune_local_command(args):
     return result
 
 
+def fit_decoders_command(args):
+    from .comparison import fit_decoder_models
+    methods = [name for name in expand_methods(args.decoders) if name in LEARNED_DECODERS]
+    if not methods:
+        raise ValueError("fit-decoders fits " + " and ".join(LEARNED_DECODERS))
+    return fit_decoder_models(args.manifest, args.output, methods, args.seed, args.epochs, args.learning_rate,
+                              args.iou, log=lambda message: print(message, flush=True))
+
+
+def tune_decoders_command(args):
+    from .comparison import MODELS_FILE, TUNING_SCHEMA, development_scorer, load_decoder_models, tune_decoders
+    records = load_manifest(args.manifest, "dev")
+    if not records:
+        raise ValueError("Decoder tuning requires development records")
+    methods = [name for name in expand_methods(args.decoders) if name in COMPARISON_DECODERS]
+    if not methods:
+        raise ValueError("Choose at least one comparison decoder to tune")
+    evidence, checkpoint_sha, quality_mode = None, None, None
+    if any(name in EVIDENCE_DECODERS for name in methods):
+        if not getattr(args, "checkpoint", None):
+            raise ValueError("Decoders on (q, r) need --checkpoint for the evidence model")
+        from .training import load_evidence_checkpoint, predict_record
+        _device_check(args.device)
+        model, metadata = load_evidence_checkpoint(args.checkpoint, args.device)
+        if {record.image_id for record in records} & set(map(str, metadata.get("train_image_ids", []))):
+            raise ValueError("Decoder tuning overlaps the checkpoint's training population")
+        quality_mode = resolve_quality_mode(args, manifest_document(args.manifest),
+                                            fallback=_metadata_value(metadata, "quality_mode", "coco"))
+        temperature = float(_metadata_value(metadata, "temperature", 1.))
+        exponent = float(_metadata_value(metadata, "p", 2.))
+
+        def evidence(record):
+            values = predict_record(record, model, temperature=temperature, p=exponent,
+                                    quality_mode=quality_mode, device=args.device)
+            return {"q": values["q"], "r": values["r"]}
+        checkpoint_sha = sha256_file(args.checkpoint)
+    learned = [name for name in methods if name in LEARNED_DECODERS]
+    models, models_sha = {}, None
+    if learned:
+        if not getattr(args, "decoder_models", None):
+            raise ValueError("Learned decoders need --decoder-models written by fit-decoders")
+        models, fitted = load_decoder_models(args.decoder_models, learned)
+        if {record.image_id for record in records} & set(fitted["train_image_ids"]):
+            raise ValueError("Development images overlap the learned decoders' training images")
+        models_sha = sha256_file(Path(args.decoder_models) / MODELS_FILE)
+    coco = getattr(args, "coco_annotations", None)
+    crowd = getattr(args, "crowdhuman_annotations", None)
+    scorer, metric = development_scorer(records, args.budget, args.output, coco, crowd,
+                                        getattr(args, "crowdhuman_evaluator", None), args.allow_matching_proxy)
+    decoders = tune_decoders(records, methods, args.budget, scorer, evidence, models,
+                             log=lambda message: print(message, flush=True))
+    document = {"schema": TUNING_SCHEMA, "budget": args.budget, "metric": metric, "decoders": decoders,
+                "configurations_per_decoder": {name: len(entry["grid"]) for name, entry in decoders.items()},
+                "development_image_ids": [record.image_id for record in records],
+                "manifest_sha256": sha256_file(args.manifest), "checkpoint_sha256": checkpoint_sha,
+                "decoder_models_sha256": models_sha, "quality_mode": quality_mode,
+                "annotations_sha256": sha256_file(coco or crowd) if coco or crowd else None,
+                "is_synthetic": classify_synthetic(manifest_document(args.manifest), records)}
+    atomic_json(Path(args.output) / "DECODER_TUNING.json", document)
+    return document
+
+
+def decoder_report_command(args):
+    from .comparison import decoder_report
+    return decoder_report(args.evaluations, args.output, args.complete or (), args.statistics or (), args.alpha)
+
+
 def pipeline_command(args):
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
@@ -476,9 +613,35 @@ def pipeline_command(args):
     inference.checkpoint = checkpoint
     inference.output = str(output / "inference")
     inference.role = "audit"
-    tuning = None
-    if (getattr(args, "coco_annotations", None) or
-            (getattr(args, "crowdhuman_annotations", None) and getattr(args, "crowdhuman_evaluator", None))):
+    tuning, fitted = None, None
+    methods = expand_methods(getattr(args, "decoders", None) or DEFAULT_METHODS)
+    official = bool(getattr(args, "coco_annotations", None) or
+                    (getattr(args, "crowdhuman_annotations", None) and getattr(args, "crowdhuman_evaluator", None)))
+    if tuple(methods) != DEFAULT_METHODS:
+        learned = [name for name in methods if name in LEARNED_DECODERS]
+        if learned:
+            fitting = argparse.Namespace(**vars(args))
+            fitting.output = str(output / "decoder_models")
+            fitting.decoders, fitting.epochs = learned, getattr(args, "decoder_epochs", 8)
+            fitting.learning_rate, fitting.iou = 1e-4, .5
+            fitted = fit_decoders_command(fitting)
+            inference.decoder_models = fitting.output
+        if official:
+            tuning_args = argparse.Namespace(**vars(args))
+            tuning_args.checkpoint = checkpoint
+            tuning_args.output = str(output / "tuning")
+            tuning_args.budget = 100
+            tuning_args.allow_matching_proxy = False
+            tuning_args.decoders = [name for name in methods if name in COMPARISON_DECODERS]
+            tuning_args.decoder_models = getattr(inference, "decoder_models", None)
+            if getattr(args, "development_annotations", None):
+                if getattr(args, "coco_annotations", None):
+                    tuning_args.coco_annotations = args.development_annotations
+                else:
+                    tuning_args.crowdhuman_annotations = args.development_annotations
+            tuning = tune_decoders_command(tuning_args)
+            inference.decoder_tuning = str(output / "tuning" / "DECODER_TUNING.json")
+    elif official:
         tuning_args = argparse.Namespace(**vars(args))
         tuning_args.checkpoint = checkpoint
         tuning_args.output = str(output / "tuning")
@@ -497,9 +660,8 @@ def pipeline_command(args):
     evaluation.output = str(output / "evaluation")
     evaluation.role = "audit"
     evaluated = evaluate_command(evaluation)
-    result = {"training": trained, "tuning": tuning, "inference": inferred,
-              "evaluation": evaluated, "paper_results_reproduced": False,
-              "is_synthetic": evaluated["is_synthetic"],
+    result = {"training": trained, "decoder_models": fitted, "tuning": tuning, "inference": inferred,
+              "evaluation": evaluated, "is_synthetic": evaluated["is_synthetic"],
               "risk_certificate": "not_requested_or_not_eligible"}
     atomic_json(output / "PIPELINE.json", result)
     return result
@@ -594,6 +756,12 @@ def make_parser():
         for key in ("exact-limit", "beam-width", "split-limit", "max-cliques"):
             p.add_argument("--" + key, type=int, default=None)
 
+    def decoder_options(p, default=None):
+        p.add_argument("--decoders", nargs="+", default=default or list(DEFAULT_METHODS),
+                       help="Methods to run: dialdet, greedy and the comparison decoders " + ", ".join(COMPARISON_DECODERS)
+                            + "; 'decoders' selects every comparison decoder and 'all' adds dialdet and greedy")
+        p.add_argument("--decoder-models", help="Directory written by fit-decoders")
+
     def evaluator(p):
         annotations = p.add_mutually_exclusive_group()
         annotations.add_argument("--coco-annotations", help="Native COCO JSON for official COCOeval AP")
@@ -615,6 +783,8 @@ def make_parser():
         solver(p)
         if name == "pipeline":
             p.add_argument("--budgets", type=int, nargs="+", default=[10, 25, 50, 100, 200])
+            decoder_options(p)
+            p.add_argument("--decoder-epochs", type=int, default=8, help="Seq2Seq-NMS training epochs")
             evaluator(p)
             p.add_argument("--development-annotations",
                            help="Separate development JSON/ODGT for threshold tuning; defaults to the evaluation annotation file")
@@ -626,12 +796,37 @@ def make_parser():
     p.add_argument("--quality-mode", choices=("auto", "coco", "iou50"), default="auto")
     p.add_argument("--budgets", type=int, nargs="+", default=[10, 25, 50, 100, 200])
     p.add_argument("--role", choices=("audit", "calibration", "dev", "pool"), default="audit")
+    decoder_options(p)
+    p.add_argument("--decoder-tuning", help="DECODER_TUNING.json from tune-decoders; untuned decoders use published defaults")
     p = commands.add_parser("evaluate")
     common(p, manifest=True)
     p.add_argument("--predictions", required=True)
     p.add_argument("--role", default="audit")
     evaluator(p)
     p.add_argument("--iou", type=float, default=.5)
+    p.add_argument("--track", choices=("membership", "complete"), default="membership",
+                   help="membership: native scores restored; complete: each method's own output scores")
+    p = commands.add_parser("fit-decoders", help="Fit IoU-aware calibration and Seq2Seq-NMS on the train split")
+    common(p, manifest=True)
+    p.add_argument("--decoders", nargs="+", default=list(LEARNED_DECODERS), choices=LEARNED_DECODERS)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--epochs", type=int, default=8)
+    p.add_argument("--learning-rate", type=float, default=1e-4)
+    p.add_argument("--iou", type=float, default=.5)
+    p = commands.add_parser("tune-decoders", help="Score the 24 development configurations of every comparison decoder")
+    common(p, manifest=True, device=True)
+    p.add_argument("--checkpoint", help="Evidence checkpoint; required for decoders on (q, r)")
+    p.add_argument("--quality-mode", choices=("auto", "coco", "iou50"), default="auto")
+    decoder_options(p, default=["decoders"])
+    evaluator(p)
+    p.add_argument("--allow-matching-proxy", action="store_true")
+    p.add_argument("--budget", type=int, default=100)
+    p = commands.add_parser("decoder-report", help="Table of every decoder from evaluations and paired statistics")
+    common(p)
+    p.add_argument("--evaluations", nargs="+", required=True, help="Membership-track EVALUATION.json, one per seed")
+    p.add_argument("--complete", nargs="+", help="Complete-track EVALUATION.json, one per seed")
+    p.add_argument("--statistics", nargs="+", help="PAIRED_STATISTICS.json files of DIAL-Det against each decoder")
+    p.add_argument("--alpha", type=float, default=.05)
     p = commands.add_parser("tune-local")
     common(p, manifest=True, device=True)
     p.add_argument("--checkpoint", required=True)
@@ -733,7 +928,8 @@ def main(argv=None):
             raise ValueError("Budgets must be unique")
         handlers = {"train": train_command, "infer": infer_command, "evaluate": evaluate_command,
                     "pipeline": pipeline_command, "smoke": smoke_command, "self-test": self_test_command,
-                    "tune-local": tune_local_command}
+                    "tune-local": tune_local_command, "fit-decoders": fit_decoders_command,
+                    "tune-decoders": tune_decoders_command, "decoder-report": decoder_report_command}
         if args.command in handlers:
             result = handlers[args.command](args)
         elif args.command == "export-coco":

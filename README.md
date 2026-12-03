@@ -5,7 +5,8 @@
 <a href="docs/Dial_Det_appendices.pdf">Technical appendices (PDF)</a> ·
 <a href="docs/METHOD.md">Method guide</a> ·
 <a href="docs/figures/README.md">All figures</a> ·
-<a href="#9--qualitative-examples">Qualitative examples</a> ·
+<a href="#9--decoders-compared">Decoders compared</a> ·
+<a href="#10--qualitative-examples">Qualitative examples</a> ·
 <a href="qualitative/README.md">Compare4 export</a> ·
 <a href="docs/REVIEWER_GUIDE.md">Reviewer guide</a> ·
 <a href="VALIDATION_REPORT.md">Validation</a> ·
@@ -40,8 +41,9 @@ This repository is the reference implementation: frozen candidate export, the tw
 6. [Checked allocation](#6--checked-allocation)
 7. [Risk control and data roles](#7--risk-control-and-data-roles)
 8. [Results reported in the paper](#8--results-reported-in-the-paper)
-9. [Qualitative examples](#9--qualitative-examples)
-10. [Using the code](#10--using-the-code)
+9. [Decoders compared](#9--decoders-compared)
+10. [Qualitative examples](#10--qualitative-examples)
+11. [Using the code](#11--using-the-code)
 
 ## 1 · What a decoder controls
 
@@ -207,7 +209,7 @@ $r_N$: native shortfall $(Q-C)/Q$, pooled. $\Delta=S-L$ (CityPersons sign-flippe
 
 <p align="center"><img src="docs/figures/fig15_results_decoders.png" width="100%" alt="Eleven decoders re-run on shared candidates"></p>
 
-With frozen scores DIAL-Det exceeds all eleven re-run decoders on CrowdHuman and the ten that run on COCO. The closest, ASA-NMS on DIAL-Det's evidence and the appearance QUBO, trail by .50 ± .26 and .55 ± .27 AP<sub>50</sub>; since the shared evidence lifts ASA-NMS by only .15, the margin belongs to the rule. With their own scores, re-scoring methods gain .25–.45 and DIAL-Det .35 (reporting $q$), so it stays first.
+With frozen scores DIAL-Det exceeds all eleven re-run decoders on CrowdHuman and the ten that run on COCO ([Section 9](#9--decoders-compared) shows each decoder and how it runs). The closest, ASA-NMS on DIAL-Det's evidence and the appearance QUBO, trail by .50 ± .26 and .55 ± .27 AP<sub>50</sub>; since the shared evidence lifts ASA-NMS by only .15, the margin belongs to the rule. With their own scores, re-scoring methods gain .25–.45 and DIAL-Det .35 (reporting $q$), so it stays first.
 
 <details>
 <summary><b>Table 2</b> as numbers</summary>
@@ -243,7 +245,41 @@ The full objective adds .35 ± .26 over the matched quadratic and Algorithm 1 ad
 
 Algorithm 1 certifies 78.0% of audit images as rounded optima and 20.8% within the gate (fallback .04%). Decoding takes 3.65 ms per image on an A100 and one CPU core (p99 8.40 ms). The matching-audit miss bound of Theorem C1 is non-vacuous on 91.8% of images, at 2.9 misses per image against .71 realized.
 
-## 9 · Qualitative examples
+## 9 · Decoders compared
+
+<p align="center"><img src="docs/figures/fig20_decoder_catalogue.png" width="100%" alt="The thirteen methods: eleven comparison decoders, greedy G and DIAL-Det S"></p>
+
+All eleven decoders of Table 2 run from this package on the same frozen candidates as DIAL-Det. The native-score decoders read the detector's boxes and scores; IoU-aware calibration and Seq2Seq-NMS are fitted on the encoder's training split; ASA-NMS uses spatial context and the appearance QUBO the frozen appearance features; the * adaptations and the local rule use DIAL-Det's $(q,r)$. Each decoder is tuned on development AP over its 24 configurations of Table E2, while DIAL-Det's constants stay fixed, and every method is evaluated on two tracks: membership with native scores restored, and its own output scores.
+
+| Decoder | `--decoders` | Evidence | 24 development configurations |
+|---|---|---|---|
+| Greedy NMS | `nms` | native scores | IoU threshold (12) × score floor (2) |
+| Soft-NMS | `soft_nms` | native scores, re-scored | Gaussian $\sigma$ (8) × score floor (3) |
+| DIoU-NMS | `diou_nms` | native scores | IoU threshold (12) × distance exponent (2) |
+| CP-Cluster | `cp_cluster` | native scores, re-scored | graph IoU $\theta$ (6) × weaker-friend IoU $\theta_n$ (4) |
+| IoU-aware calibration | `iou_calibration` | fitted calibrator | decision threshold (24) |
+| Seq2Seq-NMS | `seq2seq_nms` | fitted attention network | decision threshold (24) |
+| ASA-NMS | `asa_nms` | spatial context | scale $\gamma$ (6) × threshold rate $\alpha$ (4) |
+| Appearance QUBO | `appearance_qubo` | appearance features | unary (4) × overlap (3) × appearance (2) weights |
+| Local rule L | `local` | $(q,r)$ | affinity threshold (24) |
+| ASA-NMS* | `asa_nms_star` | $(q,r)$ | $\gamma$ (6) × $\alpha$ (4) |
+| DPP-MAP* | `dpp_map_star` | $(q,r)$ | kernel scale $\zeta$ (8) × ridge (3) |
+
+<p align="center"><img src="docs/figures/fig21_comparison_job.png" width="100%" alt="Comparison job on Arrhenius: six chained stages"></p>
+
+[`comparison/dialdet_decoders_arrhenius.sh`](comparison/dialdet_decoders_arrhenius.sh) runs the whole comparison as one Slurm job: the frozen pool, the two cross-fit halves, then for every encoder seed and half the encoder, the two fitted decoders, the 11 × 24 development configurations and all thirteen methods at $K=100$ and $K=10$, followed by the union of both halves on both tracks, paired statistics of DIAL-Det against every method with Holm adjustment, and two archives.
+
+```bash
+sbatch comparison/dialdet_decoders_arrhenius.sh
+DATASET=crowdhuman CROWDHUMAN_ROOT=/path/CrowdHuman CROWDHUMAN_EVALUATOR=/path/CrowdDetection \
+  DETECTOR_WEIGHTS=/path/crowdhuman_fasterrcnn_r50_fpn.pt sbatch comparison/dialdet_decoders_arrhenius.sh
+tail -f /nobackup/proj/disk/naiss2025-6-428/from-alvis/tnnls/logs/dialdet_decoders_<jobid>.out
+tail -f /nobackup/proj/disk/naiss2025-6-428/from-alvis/tnnls/logs/dialdet_decoders_<jobid>.err
+```
+
+The table arrives in `outputs/dialdet_decoders_<dataset>/<RUN_NAME>/report/COMPARISON.md`, and `<tag>_minimal.zip` and `<tag>_full.zip` in the outputs folder. The same stages run one by one with `fit-decoders`, `tune-decoders`, `infer --decoders all`, `evaluate --track complete` and `decoder-report`; [comparison/README.md](comparison/README.md) gives every decision rule, grid, setting and output record.
+
+## 10 · Qualitative examples
 
 <p align="center"><img src="docs/figures/qualitative/how_to_read.png" width="100%" alt="Guide to the four decoders, the colours and which panels are identical"></p>
 
@@ -307,7 +343,7 @@ tail -f /nobackup/proj/disk/naiss2025-6-428/from-alvis/tnnls/logs/dialdet_compar
 
 The job writes `<tag>_minimal.zip` and `<tag>_full.zip` to the outputs folder. [`qualitative/README.md`](qualitative/README.md) lists every setting, the output layout and the metric definitions; [`qualitative/dialdet_compare4_alvis.sh`](qualitative/dialdet_compare4_alvis.sh) is the same export in the Alvis job layout.
 
-## 10 · Using the code
+## 11 · Using the code
 
 The [implementation map](docs/IMPLEMENTATION_STATUS.md) connects each component to its code and tests and states the supported experimental scope; the [method guide](docs/METHOD.md) gives the mathematical contract with the same figures.
 
@@ -402,7 +438,8 @@ For a review, follow [REVIEWER_GUIDE.md](docs/REVIEWER_GUIDE.md). For developmen
 
 | Path | Contents |
 |---|---|
-| [`dialdet/`](dialdet) | candidate export, evidence network, objective, solver, certificate checker, metrics, risk, statistics, study orchestration, CLI |
+| [`dialdet/`](dialdet) | candidate export, evidence network, objective, solver, certificate checker, comparison decoders, metrics, risk, statistics, study orchestration, CLI |
+| [`comparison/`](comparison) | decoder comparison job for Arrhenius and its guide |
 | [`qualitative/`](qualitative) | compare4 exporter and its Arrhenius and Alvis jobs |
 | [`configs/`](configs) | paper defaults, ablation variants, study and Arrhenius templates |
 | [`tests/`](tests) | unit, integration and release tests |

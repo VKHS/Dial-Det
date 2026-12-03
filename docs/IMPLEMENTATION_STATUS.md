@@ -23,6 +23,10 @@ Paper references identify the main paper or supplement; exact source files are i
 | Numerical, semantic, population and policy identities; verified results | [`provenance.py`](../dialdet/provenance.py), [`artifacts.py`](../dialdet/artifacts.py), [`results.py`](../dialdet/results.py) | [`test_provenance.py`](../tests/test_provenance.py), [`test_artifacts_results.py`](../tests/test_artifacts_results.py), [`test_pipeline_integrity.py`](../tests/test_pipeline_integrity.py) |
 | COCO study planning/execution/resume and paired analysis | [`study.py`](../dialdet/study.py) | [`test_study.py`](../tests/test_study.py) |
 | Package integrity, CLI execution and Arrhenius routing | [`release_check.py`](../scripts/release_check.py), root shell launchers | [`test_release.py`](../tests/test_release.py) |
+| Comparison decoders of Table 2 and their Table E2 development grids — Appendix E.4 | [`decoders.py`](../dialdet/decoders.py) | [`test_decoders.py`](../tests/test_decoders.py) |
+| IoU-aware calibration and Seq2Seq-NMS, fitted on the encoder's training split — Appendix E.4 | [`learned_decoders.py`](../dialdet/learned_decoders.py) | [`test_decoders.py`](../tests/test_decoders.py) |
+| Fitting, development tuning, both output tracks and the Holm-adjusted comparison table | [`comparison.py`](../dialdet/comparison.py), [`cli.py`](../dialdet/cli.py) | [`test_decoders.py`](../tests/test_decoders.py) |
+| Decoder comparison on Arrhenius: six chained stages, two archives | [`dialdet_decoders_arrhenius.sh`](../comparison/dialdet_decoders_arrhenius.sh) | executed end to end on synthetic data |
 | Compare4 qualitative export: selection, four-decoder panels, metric cards, archives | [`dialdet_compare4.py`](../qualitative/dialdet_compare4.py), [`dialdet_compare4_arrhenius.sh`](../qualitative/dialdet_compare4_arrhenius.sh) | [`test_qualitative.py`](../tests/test_qualitative.py) |
 | Figures of the README and this guide, with checks of every quoted analytic value | [`make_figures.py`](figures/make_figures.py) | runs its own checks before drawing |
 
@@ -35,14 +39,14 @@ The tests include exhaustive small-instance objective comparisons, LP-bound chec
 | Detector export | torchvision Faster R-CNN ResNet-50-FPN with frozen candidate IDs/features/scores | Native YOLO, DETR-family, CrowdDet/DDQ and MMDetection exporters are absent; other backbones or framework checkpoints need an explicit adapter |
 | Dataset input | COCO instances JSON, CrowdHuman full-body ODGT, CityPersons MAT | Correct images, annotations and compatible checkpoints must be supplied |
 | Benchmark evaluation | Official COCO AP; CrowdHuman AP50/MR through a local upstream evaluator checkout | CityPersons official MR and CrowdHuman JI are external; matching counts never substitute for these metrics |
-| Comparison track | Membership selection with native scores restored for every implemented control | `coco_predictions(..., own_scores=q)` is an API hook; the complete own-score experiment track is not integrated into the CLI study |
-| Controls | Matched local rule, greedy full objective, NMS, Gaussian Soft-NMS | The local rule has a 24-threshold development search; CLI NMS/Soft-NMS use documented defaults, not a completed equally tuned eleven-baseline comparison |
-| DPP | PSD-projected kernel and at-most-$K$ greedy log-determinant Python helpers | Untuned defaults, excluded from default CLI controls; no reproduced DPP-MAP* study |
-| Study automation | COCO two-fold/five-seed plan, execution and resume; union evaluation; paired statistics | Orchestration is implemented; real study output is not bundled as measured benchmark evidence |
+| Output tracks | Membership track with native scores restored (`evaluate --track membership`) and own-score track with each method's output scores, DIAL-Det reporting $q$ (`evaluate --track complete`) | The own-score track carries no frozen-score certificate |
+| Comparison decoders | Greedy NMS, Soft-NMS, DIoU-NMS, CP-Cluster, IoU-aware calibration, Seq2Seq-NMS, ASA-NMS, appearance QUBO, local rule L, ASA-NMS* and DPP-MAP*, with greedy G on the full objective; `infer --decoders all` runs all thirteen methods | Each decoder is tuned on development AP over its 24 configurations of Table E2 (`tune-decoders`); IoU-aware calibration and Seq2Seq-NMS are fitted on the encoder's training split (`fit-decoders`) |
+| DPP-MAP* | Kernel $\zeta\,\mathrm{diag}(q+\epsilon)R_+\mathrm{diag}(q+\epsilon)$ with PSD projection, ridge and unit diagonal; greedy log-determinant MAP under $\lvert S\rvert\le K$ by incremental Cholesky | $\zeta$ over eight log-spaced values and ridge over $\{10^{-4},10^{-3},10^{-2}\}$, chosen on development data |
+| Study automation | COCO two-fold/five-seed plan, execution and resume; union evaluation; paired statistics; a study may list the decoders it compares | Real study outputs stay with their runs; the package carries the code and its validation |
 | Ablations | Explicit fresh-training variants in the [ablation guide](ABLATIONS.md) | The complete Appendix E factorial, oracle and corruption protocols are outside the bundled CLI workflow |
 | Risk | All policies, fallback-inclusive losses, development scoring and finite-family bounds | A population guarantee depends on external independence, detector history and prior fixing of the policy family; public-checkpoint cross-fitting remains ineligible |
-| Statistical comparisons | Paired diagnostics and official COCO AP/AP50/AP75; normal primary and diagnostic percentile intervals | Native CrowdHuman/CityPersons metric bootstrap remains external; a Holm helper alone is not the paper's full predeclared comparison study |
-| Runtime | Per-stage timing records in actual execution artifacts | No reproduced A100 latency, optimized native allocator or Arrhenius GH200 benchmark is supplied |
+| Statistical comparisons | Paired diagnostics and official COCO AP/AP50/AP75; normal primary and diagnostic percentile intervals; Holm adjustment within each budget-and-metric family in `decoder-report` | CrowdHuman and CityPersons paired statistics use the matching diagnostics |
+| Runtime | Evidence and decode time of every method in every prediction row (`evidence_seconds`, `decode_seconds`), solver timings in each certificate | Times depend on the host; the paper reports A100 measurements |
 
 ## Explicit reference choices
 
@@ -60,6 +64,12 @@ The following choices specify the reference implementation, including the networ
 | Certificate arithmetic | Exact dyadic/rational witness checking and integer dynamic programs; a conservative realization distinct from the paper's floating directed-rounding implementation |
 | Cut workload | At most 2,048 enumerated maximal cliques by default; omitted cuts loosen the bound |
 | Local fallback | Threshold 0.5 until a development-tuned value is supplied; annotation-enabled pipelines tune it before audit inference |
+| Comparison grids | Table E2's 24 configurations per decoder; for the two-parameter decoders the published defaults sit at the centre of a 6 × 4 grid: CP-Cluster $(\theta,\theta_n)=(.50,.80)$, ASA-NMS $(\gamma,\alpha)=(.10,.10)$ |
+| CP-Cluster | Two message rounds, $\alpha$ = 1 then 0, overlap threshold raised by .2 after each round, suppression count capped at 2, ranking by the propagated scores |
+| ASA-NMS and ASA-NMS* | Summed top-left and bottom-right corner distances scaled by $\gamma$ times the kept box's diagonal; threshold $1-e^{-\alpha s_m}$; the * adaptation uses $r^{0.1/\gamma}$ as similarity and $q$ as unary, equal to $r$ at the published $\gamma$ |
+| Appearance QUBO | Pair penalty $s_is_j(w_o\mathrm{IoU}+w_s\mathrm{IoM})((1-w_a)+w_a a_{ij})$ with $w_s=1-w_u-w_o$ and $a_{ij}$ the clipped cosine similarity of the frozen appearance features; exact enumeration for components up to 12 candidates, steepest ascent with swaps above; the cap is applied in score order |
+| IoU-aware calibration | Bivariate dependent Beta calibration (Libby–Novick form) of the native score and the Jaccard distance to the closest stronger box of the class; nine parameters fitted by the Brier loss with L-BFGS from four starts on at most two million training candidates |
+| Seq2Seq-NMS | Per-class candidate sequences; nine geometry and score features plus the normalized frozen appearance; two attention layers of width 64 with four heads, a learned IoU bias per head and a 128-unit feed-forward block; dropout .025; one-to-one targets by score-ordered matching at IoU .5; Adam at $10^{-4}$ for eight epochs |
 
 Detector checkpoints, frozen candidate exports and benchmark experiment artifacts are external inputs. Each experiment records its own fitting populations, split seed, evidence checkpoint and evaluator settings.
 
@@ -69,4 +79,4 @@ A completed real-data experiment should supply its source revision, frozen expor
 
 `RUN_MANIFEST.json` and the associated hashes connect artifacts to the recorded inputs and implementation. They detect inconsistencies and changes; they are not an external signature, a preregistration or a proof of detector-training independence. The [reviewer guide](REVIEWER_GUIDE.md) gives a practical inspection sequence and the [experiment guide](EXPERIMENTS.md) defines the evidence schemas.
 
-The manuscript's sixteen settings, eleven external decoder comparisons, full ablations, statistical conclusions and latency results require their own completed runs. Repository validation supports the implementation claims recorded in [VALIDATION_REPORT.md](../VALIDATION_REPORT.md); it does not populate a benchmark results table.
+The paper reports the measured results of the sixteen settings, the eleven decoder comparisons, the ablations, the statistical tests and the decoding times. [VALIDATION_REPORT.md](../VALIDATION_REPORT.md) records the checks run on this implementation itself.

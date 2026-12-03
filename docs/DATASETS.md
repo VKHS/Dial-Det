@@ -49,7 +49,7 @@ DIAL_OUTPUT=/absolute/path/coco_fold0_run \
   --coco-annotations /absolute/path/coco/annotations/instances_val2017.json
 ```
 
-Repeat using `fold_1.json` and a distinct output directory. When official COCO annotations are supplied, the pipeline tunes the 24 local-rule thresholds on development AP, then uses the chosen threshold for both the matched local baseline and numerical fallback. The DIAL-Det objective constants use the paper defaults. Without annotations, the pipeline reports matching diagnostics and identifies the local threshold as an untuned default. Official AP requires the annotation file.
+Repeat using `fold_1.json` and a distinct output directory. When official COCO annotations are supplied, the pipeline tunes the 24 local-rule thresholds on development AP, then uses the chosen threshold for both the matched local baseline and numerical fallback. The DIAL-Det objective constants use the paper defaults. Without annotations, the pipeline reports matching diagnostics and identifies the local threshold as an untuned default. Official AP requires the annotation file. With `--decoders all`, the pipeline also fits IoU-aware calibration and Seq2Seq-NMS on the train role, tunes every comparison decoder over its 24 development configurations and decodes the audit half with all thirteen methods.
 
 `full` is an alias for one 30-epoch pipeline; `pilot` uses two epochs. Neither means the complete sixteen-setting manuscript study. Use a deliberately smaller input manifest for a smaller image population.
 

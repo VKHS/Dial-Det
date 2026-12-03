@@ -315,6 +315,27 @@ evaluator. The registered policy definitions are reused; calibration loss
 values are not development utility. --allow-matching-proxy is available only
 for explicitly labeled diagnostics and cannot enable risk certification.
 
+DECODER COMPARISON
+
+comparison/dialdet_decoders_arrhenius.sh runs DIAL-Det against the eleven
+comparison decoders of Table 2 and greedy G as one chained job: frozen pool,
+cross-fit halves, then per encoder seed and half the pipeline with
+--decoders all (train, fit-decoders, tune-decoders, infer, evaluate), the
+union of both halves on the membership and own-score tracks, paired
+statistics with Holm adjustment in decoder-report, and two zip files.
+
+  sbatch comparison/dialdet_decoders_arrhenius.sh
+  DATASET=crowdhuman CROWDHUMAN_ROOT=/path/CrowdHuman \
+    CROWDHUMAN_EVALUATOR=/path/CrowdDetection \
+    DETECTOR_WEIGHTS=/path/crowdhuman_fasterrcnn_r50_fpn.pt \
+    sbatch comparison/dialdet_decoders_arrhenius.sh
+
+Monitor with tail -f on logs/dialdet_decoders_<jobid>.out and .err. The
+table is outputs/dialdet_decoders_<dataset>/<RUN_NAME>/report/COMPARISON.md;
+<tag>_minimal.zip and <tag>_full.zip are written to outputs. Resubmitting
+with the same RUN_NAME resumes after the last completed stage.
+comparison/README.md lists every setting.
+
 PAIRED STATISTICAL ANALYSIS
 
 The paired-statistics command reads a JSON specification that identifies the

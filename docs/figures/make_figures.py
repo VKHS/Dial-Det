@@ -1690,6 +1690,124 @@ def fig19_qualitative_pipeline():
 
 
 # ----------------------------------------------------------------------------
+# Decoders compared: catalogue and the Arrhenius comparison job
+# ----------------------------------------------------------------------------
+CATALOGUE = [
+    ("native scores", "rank and suppress with the detector's own scores", GREY, GREY_L, [
+        ("Greedy NMS", "", "keep $i$ unless a kept box of its class\nhas IoU above $t$",
+         "$t\\in$ {.30, …, .85} (12) × floor {$10^{-3}$, .05} (2)"),
+        ("Soft-NMS", "re-scores", "$s_j \\leftarrow s_j\\,e^{-\\mathrm{IoU}^2/\\sigma}$ for every kept box;\nrank by the decayed score",
+         "$\\sigma\\in$ {.1, …, .8} (8) × floor {$10^{-3}$, .01, .05} (3)"),
+        ("DIoU-NMS", "", "suppress when $\\mathrm{IoU}-(\\rho^2/c^2)^{\\beta}\\geq t$:\ndistant centres survive overlap",
+         "$t\\in$ {.30, …, .85} (12) × $\\beta\\in$ {.6, 1} (2)"),
+        ("CP-Cluster", "re-scores", "two message rounds: $+$ weaker friends (IoU $>\\theta_n$),\n$-$ one stronger neighbour (IoU $>\\theta$)",
+         "$\\theta\\in$ {.40, …, .65} (6) × $\\theta_n\\in$ {.75, …, .90} (4)")]),
+    ("method's own evidence", "a calibrator, a network, spatial context or appearance", VIOLET, VIOLET_L, [
+        ("IoU-aware calibration", "fitted · re-scores",
+         "dependent Beta calibration of $(s,\\,1-\\max\\,\\mathrm{IoU}_{\\mathrm{stronger}})$,\nBrier fit on the train split; keep $\\hat p\\geq t$",
+         "$t\\in$ {0, .025, …, .575} (24)"),
+        ("Seq2Seq-NMS", "fitted · re-scores",
+         "attention over a class's candidates (geometry, score,\nappearance, IoU bias) scores one box per object",
+         "$t\\in$ {0, .025, …, .575} (24)"),
+        ("ASA-NMS", "", "suppress $j$ when $s_j\\,e^{-D_{mj}/(\\gamma\\,\\mathrm{diag}_m)}\\geq 1-e^{-\\alpha s_m}$,\n$D$: summed corner distances",
+         "$\\gamma\\in$ {.05, …, .175} (6) × $\\alpha\\in$ {.05, …, .20} (4)"),
+        ("Appearance QUBO", "", "max $\\sum w_u s_i x_i-\\sum s_is_j(w_o\\mathrm{IoU}+w_s\\mathrm{IoM})\\,g_{ij}x_ix_j$,\n$g$: appearance gate; exact per component",
+         "$w_u$ (4) × $w_o$ (3) × $w_a$ (2),  $w_s=1-w_u-w_o$")]),
+    ("our (q, r)", "the same learned evidence as DIAL-Det", AMBER, AMBER_L, [
+        ("Local rule L", "", "keep in decreasing $q$ while $r$ to every kept box\nstays below $t$; also the numerical fallback",
+         "$t\\in$ {.300, .325, …, .875} (24)"),
+        ("ASA-NMS*", "", "the ASA rule with similarity $r^{\\,0.1/\\gamma}$\nand unary $q$",
+         "$\\gamma$ (6) × $\\alpha$ (4), as ASA-NMS"),
+        ("DPP-MAP*", "", "greedy MAP of $\\log\\det L_S$, $L=\\zeta\\,\\mathrm{diag}(q)R_+\\mathrm{diag}(q)$,\n$|S|\\leq K$, incremental Cholesky",
+         "$\\zeta$ (8, log-spaced) × ridge {$10^{-4}$, $10^{-3}$, $10^{-2}$} (3)")]),
+    ("allocators on (q, r)", "objective $F$ with the identity mass", TEAL, TEAL_L, [
+        ("Greedy G", "", "add the best positive marginal of $F$\nuntil $K$ boxes or no positive gain",
+         "fixed constants $(\\rho,\\eta,\\lambda,p,\\theta)$"),
+        ("DIAL-Det S", "certified", "Algorithm 1 on $F$: enumeration, beam, LP bounds,\nmax-plus DP; checked gap $g_F$",
+         "fixed constants $(\\rho,\\eta,\\lambda,p,\\theta)$")]),
+]
+
+
+def fig20_decoder_catalogue():
+    height, gap_y, top = 15.0, 1.1, 81.1
+    fig, ax = canvas(16, top / 10, 160, top)
+    text(ax, 1.5, top - 1.9, "Thirteen methods on one frozen candidate pool: the eleven comparison decoders of Table 2, "
+         "greedy G and DIAL-Det S", size=11, weight="semibold")
+    text(ax, 1.5, top - 5.0, "dialdet/decoders.py and dialdet/learned_decoders.py; tune-decoders scores 24 development "
+         "configurations (Table E2) for every decoder", size=8.6, color=INK2)
+    width, gap = 38.2, 1.7
+    first = top - 16.6
+    for column, (group, subtitle, color, fill, entries) in enumerate(CATALOGUE):
+        x = 1.5 + column * (width + gap)
+        card(ax, x, top - 14.8, width, 7.4, fc=color, ec="none", r=1.0)
+        text(ax, x + 1.5, top - 9.6, group, size=10, color="white", weight="semibold")
+        text(ax, x + 1.5, top - 12.7, subtitle, size=7.6, color="white")
+        for row, (name, tag, rule, grid) in enumerate(entries):
+            y = first - (row + 1) * height - row * gap_y
+            ours = name == "DIAL-Det S"
+            card(ax, x, y, width, height, fc=fill, ec=color, lw=1.6 if ours else 0.9, r=1.0)
+            text(ax, x + 1.5, y + height - 2.8, name, size=9.4, weight="semibold")
+            if tag:
+                text(ax, x + width - 1.4, y + height - 2.8, tag, size=7.0, color=color, ha="right", weight="semibold")
+            text(ax, x + 1.5, y + height - 5.4, rule, size=7.4, va="top", linespacing=1.5)
+            ax.plot([x + 1.5, x + width - 1.5], [y + 4.2, y + 4.2], color="white", lw=1.2, zorder=6)
+            text(ax, x + 1.5, y + 2.1, grid, size=7.0, color=INK2)
+    x0, y0 = 1.5 + 2 * (width + gap), first - 4 * height - 3 * gap_y
+    card(ax, x0, y0, 2 * width + gap, height, fc=GREY_L, ec="none", r=1.0)
+    text(ax, x0 + 1.5, y0 + height - 2.8, "Two output tracks for every method", size=9.4, weight="semibold")
+    lines = ["membership:  the method chooses the members; native detector scores are restored  "
+             "(evaluate --track membership)",
+             "own scores:  the same members with each method's output scores; DIAL-Det reports $q$  "
+             "(evaluate --track complete)",
+             "Re-scoring methods rank by their own scores for the cap $K$; the two fitted decoders learn on the "
+             "train split and are tuned on its development split."]
+    for k, line in enumerate(lines):
+        text(ax, x0 + 1.5, y0 + height - 6.4 - 3.0 * k, line, size=7.3, color=INK if k < 2 else INK2)
+    save(fig, "fig20_decoder_catalogue")
+
+
+def fig21_comparison_job():
+    fig, ax = canvas(16, 4.9, 160, 49)
+    text(ax, 1.5, 47.2, "Decoder comparison on Arrhenius: one job, six chained stages "
+         "(comparison/dialdet_decoders_arrhenius.sh)", size=10.5, weight="semibold")
+    y0, h = 14.0, 28.5
+    stages = [("1  frozen pool", "export the detector's\ncandidates, or reuse\nPOOL_MANIFEST;\nvalidate", 16.0, GREY_L, AXIS),
+              ("2  halves", "make-crossfit: two\nhalves, each with\ntrain, dev and audit\nroles", 16.0, GREY_L, AXIS),
+              ("3  per encoder seed and half  (pipeline --decoders all)", None, 60.0, TEAL_L, TEAL),
+              ("4  union", "merge-crossfit, then\nevaluate both tracks:\nmembership and\nown scores", 18.5, AMBER_L, AMBER),
+              ("5  statistics", "DIAL-Det − each\nmethod, every $K$\nand metric; Holm\nin decoder-report", 18.5, VIOLET_L, VIOLET),
+              ("6  pack", "COMPARISON.md,\n<tag>_minimal.zip,\n<tag>_full.zip", 15.0, GREY_L, AXIS)]
+    x = 1.5
+    for k, (title, body, w, fc, ec) in enumerate(stages):
+        card(ax, x, y0, w, h, fc=fc, ec=ec, lw=1.3 if body is None else 1.2, r=1.2)
+        text(ax, x + 1.3, y0 + h - 2.9, title, size=9.0, weight="semibold")
+        if body is None:
+            steps = [("train", "evidence\nencoder\n$(q, r)$"), ("fit-decoders", "IoU-aware\ncalibration,\nSeq2Seq-NMS"),
+                     ("tune-decoders", "11 × 24 dev\nconfigurations\nat $K$ = 100"),
+                     ("infer", "13 methods\nat every $K$,\ncertificates"), ("evaluate", "membership\ntrack of\nthe half")]
+            for n, (name, detail) in enumerate(steps):
+                sx = x + 1.4 + n * 11.6
+                card(ax, sx, y0 + 2.4, 10.2, 19.6, fc="white", ec=TEAL, lw=0.9, r=0.8, z=3)
+                text(ax, sx + 5.1, y0 + 19.2, name, size=7.5, ha="center", weight="semibold", z=4)
+                text(ax, sx + 5.1, y0 + 10.8, detail, size=7.0, ha="center", linespacing=1.35, z=4)
+                if n < len(steps) - 1:
+                    arrow(ax, (sx + 10.3, y0 + 12.2), (sx + 11.5, y0 + 12.2), lw=1.0, ms=8, z=5)
+        else:
+            text(ax, x + 1.3, y0 + h - 6.2, body, size=7.6, va="top", linespacing=1.4)
+        if k < len(stages) - 1:
+            arrow(ax, (x + w + 0.3, y0 + h / 2), (x + w + 2.3, y0 + h / 2), lw=1.4, ms=11)
+        x += w + 2.6
+    card(ax, 1.5, 1.0, 157.0, 10.6, fc=GREY_L, ec="none", r=1.0)
+    text(ax, 3.0, 8.7, "sbatch comparison/dialdet_decoders_arrhenius.sh        Monitor:  tail -f "
+         "<base>/logs/dialdet_decoders_<jobid>.out  and  .err", size=8.0)
+    text(ax, 3.0, 5.6, "Seeds 1–5 × two halves; budgets 100 and 10; DATASET=coco or crowdhuman.  Resubmitting with the "
+         "same RUN_NAME resumes after the last completed stage.", size=8.0, color=INK2)
+    text(ax, 3.0, 2.6, "Outputs: <base>/outputs/dialdet_decoders_<dataset>/<RUN_NAME>/report/COMPARISON.md and the two zip "
+         "files in <base>/outputs", size=8.0, color=INK2)
+    save(fig, "fig21_comparison_job")
+
+
+# ----------------------------------------------------------------------------
 # Qualitative gallery: annotated compare4 strips
 # ----------------------------------------------------------------------------
 QUAL = OUT / "qualitative"
@@ -1832,6 +1950,7 @@ FIGURES = {
     "fig09": fig09_failures, "fig10": fig10_allocation_flow, "fig11": fig11_cardinality, "fig12": fig12_risk,
     "fig13": fig13_data_roles, "fig14": fig14_settings, "fig15": fig15_decoders, "fig16": fig16_budgets,
     "fig17": fig17_mechanisms, "fig18": fig18_cost, "fig19": fig19_qualitative_pipeline,
+    "fig20": fig20_decoder_catalogue, "fig21": fig21_comparison_job,
     "gallery": gallery_examples, "guide": gallery_guide,
 }
 

@@ -83,8 +83,9 @@ predictions from different encoder seeds as one detector.
 
 These four removals cover a useful subset of the appendix's experiments. They do
 not implement the entire quadratic/full objective × greedy/structured search ×
-mass-loss factorial, the unnormalized-coverage variant, every external decoder,
-or the complete mechanism-diagnostic study. The within-run `greedy` and `local`
-controls are emitted alongside DIAL-Det; they are distinct from retrained
-encoder ablations. Scope is tabulated in
+mass-loss factorial, the unnormalized-coverage variant or the complete
+mechanism-diagnostic study. The comparison decoders of Table 2 and greedy `G`
+run alongside DIAL-Det within each run (`infer --decoders`, see
+[comparison/README.md](../comparison/README.md)); they are distinct from
+retrained encoder ablations. Scope is tabulated in
 [Implementation status](IMPLEMENTATION_STATUS.md).

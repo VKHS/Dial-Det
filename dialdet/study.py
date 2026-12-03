@@ -17,11 +17,12 @@ import sys
 from .artifacts import invocation_inputs, source_fingerprint, verify_run
 from .data import (atomic_json, classify_synthetic, load_record, manifest_document,
                    record_hash, sha256_file)
+from .decoders import ALL_METHODS, DEFAULT_METHODS, expand_methods
 
 PLAN_SCHEMA = "dialdet-coco-study-plan-v1"
 STATUS_SCHEMA = "dialdet-coco-study-status-v1"
 _METRICS = {"AP", "AP50", "AP75", "mean_image_shortfall", "mean_image_waste", "pooled_shortfall"}
-_METHODS = {"dialdet", "local", "greedy", "nms", "soft_nms"}
+_METHODS = set(ALL_METHODS)
 _CONTROL_FILES = {"RUN_STATUS.json", "FAILURE.json", "JOB_STATUS.json", "JOB_STATUS.txt", "STUDY_LOCK"}
 _MODEL_FIELDS = {"feature_dim", "num_classes", "appearance_dim", "class_embedding_dim", "hidden_dim",
                  "layers", "heads", "overlap_threshold", "rescue_k", "distance_gate", "rescue_same_class",
@@ -87,7 +88,7 @@ def _normalize(specification):
     path = Path(specification).resolve()
     spec = _read_json(path)
     allowed = {"schema_version", "source_manifest", "coco_annotations", "seeds", "split_seed",
-               "dev_fraction", "epochs", "budgets", "device", "config", "comparisons"}
+               "dev_fraction", "epochs", "budgets", "device", "config", "comparisons", "decoders"}
     _object(spec, allowed, {"schema_version", "source_manifest", "coco_annotations"}, "study")
     if type(spec["schema_version"]) is not int or spec["schema_version"] != 1:
         raise ValueError("Unsupported study schema_version; expected integer 1")
@@ -100,6 +101,12 @@ def _normalize(specification):
               "epochs": _integer(spec.get("epochs", 30), "epochs", 1),
               "budgets": _integers(spec.get("budgets", [10, 25, 50, 100, 200]), "budgets", 1, 1),
               "device": spec.get("device", "cpu"), "comparisons": []}
+    if "decoders" in spec:
+        if not isinstance(spec["decoders"], list) or not all(isinstance(item, str) for item in spec["decoders"]):
+            raise ValueError("decoders must be a list of method names")
+        result["decoders"] = expand_methods(spec["decoders"])
+        if "dialdet" not in result["decoders"]:
+            raise ValueError("decoders must include dialdet")
     fraction = result["dev_fraction"]
     if (type(fraction) not in (int, float) or not math.isfinite(fraction)
             or not 0 < fraction < .5):
@@ -160,7 +167,8 @@ def _normalize(specification):
                       "metric": item["metric"], "subset": item.get("subset", "all"),
                       "repeats": _integer(item.get("repeats", 2000), "comparison repeats", 2),
                       "seed": _integer(item.get("seed", 1), "comparison seed", 0, 2**32 - 1)}
-        if (comparison["method_a"] not in _METHODS or comparison["method_b"] not in _METHODS
+        available = set(result.get("decoders", DEFAULT_METHODS))
+        if (comparison["method_a"] not in available or comparison["method_b"] not in available
                 or comparison["method_a"] == comparison["method_b"]):
             raise ValueError("Comparison methods must be two different supported methods")
         if comparison["metric"] not in _METRICS:
@@ -283,6 +291,8 @@ def _make_plan(specification, spec, output, inputs, population):
                        "--budgets", *spec["budgets"]]
             if spec.get("config"):
                 options += ["--config", spec["config"]]
+            if spec.get("decoders"):
+                options += ["--decoders", *spec["decoders"]]
             pipelines.append(task(f"seed_{seed}_fold_{fold}", "pipeline", root / f"fold_{fold}",
                                   options, ["crossfit"],
                                   ["PIPELINE.json", "inference/predictions.jsonl",
