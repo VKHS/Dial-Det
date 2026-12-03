@@ -23,6 +23,8 @@ Paper references identify the main paper or supplement; exact source files are i
 | Numerical, semantic, population and policy identities; verified results | [`provenance.py`](../dialdet/provenance.py), [`artifacts.py`](../dialdet/artifacts.py), [`results.py`](../dialdet/results.py) | [`test_provenance.py`](../tests/test_provenance.py), [`test_artifacts_results.py`](../tests/test_artifacts_results.py), [`test_pipeline_integrity.py`](../tests/test_pipeline_integrity.py) |
 | COCO study planning/execution/resume and paired analysis | [`study.py`](../dialdet/study.py) | [`test_study.py`](../tests/test_study.py) |
 | Package integrity, CLI execution and Arrhenius routing | [`release_check.py`](../scripts/release_check.py), root shell launchers | [`test_release.py`](../tests/test_release.py) |
+| Compare4 qualitative export: selection, four-decoder panels, metric cards, archives | [`dialdet_compare4.py`](../qualitative/dialdet_compare4.py), [`dialdet_compare4_arrhenius.sh`](../qualitative/dialdet_compare4_arrhenius.sh) | [`test_qualitative.py`](../tests/test_qualitative.py) |
+| Figures of the README and this guide, with checks of every quoted analytic value | [`make_figures.py`](figures/make_figures.py) | runs its own checks before drawing |
 
 The tests include exhaustive small-instance objective comparisons, LP-bound checks, split correction, negative cardinality values, empty reports, nonfinite-evidence fallback, certificate tampering, annotation semantics, disjoint data roles, and bootstrap image multiplicity. These targeted checks make the method inspectable beyond a successful import.
 
@@ -37,7 +39,7 @@ The tests include exhaustive small-instance objective comparisons, LP-bound chec
 | Controls | Matched local rule, greedy full objective, NMS, Gaussian Soft-NMS | The local rule has a 24-threshold development search; CLI NMS/Soft-NMS use documented defaults, not a completed equally tuned eleven-baseline comparison |
 | DPP | PSD-projected kernel and at-most-$K$ greedy log-determinant Python helpers | Untuned defaults, excluded from default CLI controls; no reproduced DPP-MAP* study |
 | Study automation | COCO two-fold/five-seed plan, execution and resume; union evaluation; paired statistics | Orchestration is implemented; real study output is not bundled as measured benchmark evidence |
-| Ablations | Explicit fresh-training variants in the [ablation guide](ABLATIONS.md) | The complete Appendix E factorial, removals, oracle and corruption experiments still need implementation or execution |
+| Ablations | Explicit fresh-training variants in the [ablation guide](ABLATIONS.md) | The complete Appendix E factorial, oracle and corruption protocols are outside the bundled CLI workflow |
 | Risk | All policies, fallback-inclusive losses, development scoring and finite-family bounds | A population guarantee depends on external independence, detector history and prior fixing of the policy family; public-checkpoint cross-fitting remains ineligible |
 | Statistical comparisons | Paired diagnostics and official COCO AP/AP50/AP75; normal primary and diagnostic percentile intervals | Native CrowdHuman/CityPersons metric bootstrap remains external; a Holm helper alone is not the paper's full predeclared comparison study |
 | Runtime | Per-stage timing records in actual execution artifacts | No reproduced A100 latency, optimized native allocator or Arrhenius GH200 benchmark is supplied |

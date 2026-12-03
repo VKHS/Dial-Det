@@ -6,11 +6,17 @@ This guide explains the mathematical and computational contract of DIAL-Det. The
 
 An image supplies a frozen candidate set $V$, with $N\le500$. Each candidate retains its source ID, box, class, native detector score and appearance feature. The decoder chooses $S\subseteq V$ with $|S|\le K$. The membership track preserves the original boxes and scores; learned quality changes which candidates are reported.
 
+<p align="center"><img src="figures/fig02_budget_regimes.png" width="100%" alt="Ledger of Eq. 1 and the two budget regimes"></p>
+
 Let $H$ be the maximum class-consistent matching size between the complete pool and nonignored ground-truth objects at the audit IoU. Let $C$ be the matching size for the selected report, and $Q=\min(K,H)$. Candidate absence, unavoidable capacity loss and allocation shortfall are respectively $|G|-H$, $H-Q$ and $Q-C$. A decoder acting on a fixed pool directly changes the third term. The benchmark evaluator's assignment and ranking remain a separate measurement.
 
 Ground truth constructs supervised targets and retrospective audits. It does not construct inference support, identity affinities or selected reports. The evidence model receives no budget input; its output can be reused for all requested budgets.
 
 ## 2. Learn evidence aligned with the decision
+
+<p align="center"><img src="figures/fig05_support_graph.png" width="92%" alt="Overlap and rescue support branches"></p>
+
+<p align="center"><img src="figures/fig04_evidence_encoder.png" width="100%" alt="Evidence encoder architecture"></p>
 
 | Component | Implemented contract |
 |---|---|
@@ -37,6 +43,8 @@ Transitivity penalizes $[r_{ij}+r_{jk}-1-r_{ik}]_+^2$ on supported wedges, inclu
 Training uses AdamW with learning rate $3\times10^{-4}$, weight decay $10^{-4}$ and 30 default epochs. Checkpoint selection and identity temperature use reserved development data. The frozen detector is not trained by this pipeline. Same-class rescue, hidden width 160, full-edge pair BCE, one-image optimizer steps and exact feature-pooling choices are disclosed [reference choices](IMPLEMENTATION_STATUS.md#explicit-reference-choices).
 
 ## 3. Normalize coverage before allocating slots
+
+<p align="center"><img src="figures/fig03_identity_mass.png" width="100%" alt="Identity mass normalization"></p>
 
 For the calibrated affinities, compute
 
@@ -66,9 +74,19 @@ D_j(S)=q_j-\rho+\eta\sum_u\mu_u[q_j\widetilde r_{ju}-m_u(S)]_+
 -\lambda\sum_{i\in S}\widetilde r_{ij}\min(q_i,q_j).
 $$
 
-The exchange gain is $D_j(S\setminus\{i\})-D_i(S\setminus\{i\})$. It explicitly depends on the alternative candidate $j$, which explains why a fixed pairwise admission threshold cannot in general reproduce the full-report exchange. Closed-form isolated-pair and three-candidate cases are implemented and checked against the full objective; they do not replace general allocation.
+<p align="center"><img src="figures/fig06_objective.png" width="100%" alt="Objective terms and marginal gains"></p>
+
+The exchange gain is $D_j(S\setminus\{i\})-D_i(S\setminus\{i\})$. It explicitly depends on the alternative candidate $j$, which explains why a fixed pairwise admission threshold cannot in general reproduce the full-report exchange. Closed-form isolated-pair and three-candidate cases are implemented in `admission_cutoff` and `exchange_boundary` and checked against the full objective; they do not replace general allocation.
+
+<p align="center"><img src="figures/fig07_admission_rule.png" width="100%" alt="Admission cut-off"></p>
+
+<p align="center"><img src="figures/fig08_exchange_rule.png" width="100%" alt="Exchange boundary"></p>
+
+<p align="center"><img src="figures/fig09_evidence_failures.png" width="100%" alt="Fragmentation and bridging"></p>
 
 ## 4. Search and independently check its gap
+
+<p align="center"><img src="figures/fig10_checked_allocation.png" width="100%" alt="Algorithm 1"></p>
 
 1. Round objective coefficients to integer units of $\delta=2^{-30}$ and find retained-affinity components. Split components above 256 candidates, recording the removed interactions.
 2. Enumerate components of size at most 12. Search larger components with a width-64 insertion beam and deterministic improving single swaps, retaining an incumbent for every feasible cardinality.
@@ -85,11 +103,17 @@ $$
 
 The implementation caps $K$ at $N$ internally, preserving feasible reports and tightening this envelope. It reports `rounded_optimum` when integer bounds agree, `certified` when $g_F\le0.015\max(B_\delta+\epsilon_g,1)$, and `uncertified` when the checked gap is larger. An uncertified incumbent remains a valid returned report. Numerical-integrity failure returns the declared local-rule `fallback`, with no objective-gap certificate. Its default threshold 0.5 must be tuned on development data for a scientific comparison.
 
+<p align="center"><img src="figures/fig11_cardinality_curves.png" width="100%" alt="Cardinality curves and checked gap"></p>
+
 This certificate concerns optimization of the recorded objective and the coefficient-rounding envelope. It does not certify AP, identity accuracy, the data-generating history or population risk. The exact-arithmetic checker and deterministic component splitting are documented implementation choices; [IMPLEMENTATION_NOTES.md](../IMPLEMENTATION_NOTES.md#5-search-and-certificates) supplies their details.
 
 ## 5. Measure performance and risk on the correct populations
 
+<p align="center"><img src="figures/fig13_data_roles.png" width="100%" alt="Data roles"></p>
+
 Matching audits report image-wise waste $(|S|-C)/K$ and shortfall $(Q-C)/Q$, with shortfall zero when $Q=0$. The pooled shortfall $\sum(Q-C)/\sum Q$ has different weighting from the image mean. The retrospective matching-miss bound uses ground-truth reference identities and must remain separate from inference.
+
+<p align="center"><img src="figures/fig12_risk_control.png" width="100%" alt="Risk control"></p>
 
 The implemented finite-family risk calculation evaluates all 24 fixed $(\rho,\lambda)$ policies, including uncertified and fallback outputs, and uses 48 simultaneous empirical-Bernstein hypotheses for the two risks. A population claim additionally requires the stated independent calibration/deployment setting, a fixed policy family and appropriate detector history. Hashes record identity and consistency; they do not establish these statistical assumptions. Public-checkpoint cross-fitting is ineligible for the focal risk claim.
 
