@@ -12,7 +12,8 @@
 <a href="detectors/README.md">Detectors</a> ·
 <a href="docs/REVIEWER_GUIDE.md">Reviewer guide</a> ·
 <a href="VALIDATION_REPORT.md">Validation</a> ·
-<a href="README_ARRHENIUS.txt">Arrhenius</a>
+<a href="README_ARRHENIUS.txt">Arrhenius</a> ·
+<a href="LICENSE">MIT License</a>
 </p>
 
 <p align="center"><img src="docs/figures/fig01_overview.png" width="100%" alt="DIAL-Det pipeline: frozen candidates, support graph, evidence encoder, identity mass, checked allocation"></p>
@@ -522,6 +523,10 @@ The script recomputes the analytic values quoted in the paper from `dialdet.obje
   note   = {Paper submitted to IEEE ICASSP. Code and technical appendices: https://github.com/VKHS/Dial-Det}
 }
 ```
+
+## License
+
+The code, configurations, documentation and generated figures are released under the [MIT License](LICENSE). The technical appendices, [`docs/Dial_Det_appendices.pdf`](docs/Dial_Det_appendices.pdf), are © 2026 Abdolvahab Khalili Sadaghiani, all rights reserved. The qualitative panels in [`docs/figures/qualitative/`](docs/figures/qualitative) are drawn on COCO val2017 images, which keep the licenses of their COCO images.
 
 ## Author
 
