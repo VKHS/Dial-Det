@@ -8,6 +8,7 @@
 <a href="#9--decoders-compared">Decoders compared</a> ·
 <a href="#10--qualitative-examples">Qualitative examples</a> ·
 <a href="qualitative/README.md">Compare4 export</a> ·
+<a href="data_roles/README.md">Data roles</a> ·
 <a href="docs/REVIEWER_GUIDE.md">Reviewer guide</a> ·
 <a href="VALIDATION_REPORT.md">Validation</a> ·
 <a href="README_ARRHENIUS.txt">Arrhenius</a>
@@ -172,6 +173,34 @@ With probability at least .95, the development-AP maximizer among the 17 feasibl
 <p align="center"><img src="docs/figures/fig13_data_roles.png" width="100%" alt="Data roles on CrowdHuman"></p>
 
 Every CrowdHuman number comes from audit images that neither the deployed detector, the fold detectors, the encoder nor any tuning step has seen; calibration images enter the risk bounds only. Endpoints, comparators, test families, targets and qualitative scenes were fixed in a dated plan before any audit measurement (Appendix G).
+
+### Which images serve which purpose, in every setting
+
+<p align="center"><img src="docs/figures/fig22_data_roles.png" width="100%" alt="Uses against populations in the three protocols, with the split of every dataset"></p>
+
+The sixteen settings follow three protocols, and in each of them every use draws on exactly one population:
+
+| Use | CrowdHuman focal | CrowdHuman 8k | Public checkpoints, fold $f$ |
+|---|---|---|---|
+| Detector training | deployed: 15,000 train; folds: 11,250 each | the 8,000 replicate images | trained public checkpoint |
+| Encoder fitting | `fit`: 13,000 train, out-of-fold candidates | `fit`: the 8,000 | `fold_f/train` of the opposite half |
+| Epoch selection, temperature, local-rule and decoder tuning | `dev`: 2,000 train, 500 per fold | `dev`: the focal 2,000 | `fold_f/dev` of the opposite half |
+| $(\rho,\lambda)$ selection | development AP among configurations feasible on `calibration` | deployed constants | deployed constants |
+| Risk bounds | `calibration`: 2,000 val | – | – |
+| Final metrics | `audit`: 2,370 val | `audit`: the focal 2,370 | `fold_0/audit` ∪ `fold_1/audit`: the whole split |
+
+The ten COCO settings share the halves of val2017 (2,500 audited per fold, 2,000 fit and 500 dev from the other half), the three public CrowdHuman checkpoints share the halves of CrowdHuman val, and CityPersons uses the halves of its 500 val images. [`configs/data_roles.json`](configs/data_roles.json) holds every rule, seed and count, and three commands make them concrete:
+
+```bash
+python run_dialdet_arrhenius.py make-roles --output roles --annotations coco_val2017=instances_val2017.json \
+  crowdhuman_train=annotation_train.odgt crowdhuman_val=annotation_val.odgt citypersons_val=anno_val.mat
+python run_dialdet_arrhenius.py apply-roles --roles roles/coco_val2017_crossfit/ROLES.json \
+  --manifests frcnn_val2017/manifest.json --output manifests/coco_frcnn
+python run_dialdet_arrhenius.py verify-roles --roles roles/coco_val2017_crossfit/ROLES.json --part fold_0 \
+  --training run/fold_0/training --tuning run/fold_0/tuning/DECODER_TUNING.json --evaluation run/fold_0/evaluation --output check
+```
+
+`make-roles` writes one image-ID list per role with the SHA-256 of every list and annotation file, `apply-roles` builds the run manifests from the lists, and `verify-roles` confirms that a finished run fitted, selected, tuned and measured on exactly those images. [`data_roles/README.md`](data_roles/README.md) gives the per-setting table, the file formats and the Arrhenius job [`data_roles/dialdet_data_roles_arrhenius.sh`](data_roles/dialdet_data_roles_arrhenius.sh).
 
 ## 8 · Results reported in the paper
 
@@ -440,6 +469,7 @@ For a review, follow [REVIEWER_GUIDE.md](docs/REVIEWER_GUIDE.md). For developmen
 |---|---|
 | [`dialdet/`](dialdet) | candidate export, evidence network, objective, solver, certificate checker, comparison decoders, metrics, risk, statistics, study orchestration, CLI |
 | [`comparison/`](comparison) | decoder comparison job for Arrhenius and its guide |
+| [`data_roles/`](data_roles) | which images and annotations serve each use in every setting; role-list job for Arrhenius |
 | [`qualitative/`](qualitative) | compare4 exporter and its Arrhenius and Alvis jobs |
 | [`configs/`](configs) | paper defaults, ablation variants, study and Arrhenius templates |
 | [`tests/`](tests) | unit, integration and release tests |

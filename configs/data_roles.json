@@ -1,0 +1,130 @@
+{
+  "schema": "dialdet-data-roles-spec-v1",
+  "uses": [
+    {"use": "detector training", "population": "detector lists", "rule": "Focal: the deployed R50-FPN on all 15,000 training images and four fold detectors on 11,250 each; 8k: one detector on the 8,000 replicate images; public checkpoints arrive trained"},
+    {"use": "encoder fitting", "population": "fit", "rule": "evidence encoder weights, 30 epochs per seed, five seeds"},
+    {"use": "epoch selection", "population": "dev", "rule": "the saved encoder is the epoch with the lowest development evidence loss"},
+    {"use": "temperature calibration", "population": "dev", "rule": "positive identity-logit temperature fitted on development pairs"},
+    {"use": "local-rule tuning", "population": "dev", "rule": "24 thresholds .300-.875, development AP at K = 100; the tuned rule is also the numerical fallback"},
+    {"use": "decoder tuning", "population": "dev", "rule": "24 configurations per comparison decoder (Table E2), development AP at K = 100"},
+    {"use": "(rho, lambda) selection", "population": "dev and calibration", "rule": "focal setting only: development-AP maximizer among the 24 configurations whose calibration bounds meet both targets; other settings keep the deployed constants"},
+    {"use": "risk bounds", "population": "calibration", "rule": "focal setting only: empirical-Bernstein bounds (9) with J = 48, alpha = .05"},
+    {"use": "final metrics", "population": "audit", "rule": "every reported number; for cross-fitted settings the union of the two audit halves"}
+  ],
+  "sources": {
+    "coco_val2017": {"dataset": "coco", "file": "annotations/instances_val2017.json", "images": 5000,
+                     "image_id_rule": "COCO image id as a decimal string, ordered by integer id"},
+    "crowdhuman_train": {"dataset": "crowdhuman", "split": "train", "file": "annotation_train.odgt", "images": 15000,
+                         "image_id_rule": "crowdhuman:train:<ID>, ordered by ID"},
+    "crowdhuman_val": {"dataset": "crowdhuman", "split": "val", "file": "annotation_val.odgt", "images": 4370,
+                       "image_id_rule": "crowdhuman:val:<ID>, ordered by ID"},
+    "citypersons_val": {"dataset": "citypersons", "split": "val", "file": "anno_val.mat", "images": 500,
+                        "image_id_rule": "citypersons:val:<city>:<image name>, ordered by this string"}
+  },
+  "protocols": {
+    "crowdhuman_focal": {
+      "type": "focal",
+      "title": "CrowdHuman focal R50-FPN",
+      "sources": {"train": "crowdhuman_train", "val": "crowdhuman_val"},
+      "seed": 20261022,
+      "detector_folds": 4,
+      "dev_images": 2000,
+      "calibration_images": 2000,
+      "rules": {
+        "detector folds": "permute the 15,000 training IDs with stream (seed, 0) and cut four folds of 3,750; fold detector k trains on the other three folds and exports the candidates of fold k",
+        "development": "per fold k, the first 500 of the fold permuted with stream (seed, 1, k): 2,000 images",
+        "fit": "the remaining 13,000 training images",
+        "calibration and audit": "permute the 4,370 val IDs with stream (seed, 2): the first 2,000 calibrate, the remaining 2,370 are audited",
+        "candidates": "fit and dev from the fold detector that never saw the image; calibration and audit from the deployed detector"
+      },
+      "high_pressure": {"fraction": 0.2, "populations": ["calibration", "audit"],
+                        "rule": "top ceil(n/5) images by H, the maximum class-consistent matching of the deployed detector's full candidate pool at IoU .5; ties by image ID"},
+      "uses": {"detector training": "detector/deployed_train, detector/fold_k_train", "encoder fitting": "fit",
+               "epoch selection": "dev", "temperature calibration": "dev", "local-rule tuning": "dev",
+               "decoder tuning": "dev", "(rho, lambda) selection": "dev and calibration", "risk bounds": "calibration",
+               "final metrics": "audit"}
+    },
+    "crowdhuman_8k": {
+      "type": "replicate",
+      "title": "CrowdHuman 8k replicate",
+      "base": "crowdhuman_focal",
+      "seed": 20261022,
+      "images": 8000,
+      "rules": {
+        "replicate images": "the first 8,000 of the focal fit list permuted with stream (seed, 3); one detector and the encoder train on them",
+        "development and audit": "the focal development and audit lists, with candidates from the 8k detector, which never saw them"
+      },
+      "uses": {"detector training": "detector/train", "encoder fitting": "fit", "epoch selection": "dev",
+               "temperature calibration": "dev", "local-rule tuning": "dev", "decoder tuning": "dev",
+               "(rho, lambda) selection": "deployed constants", "risk bounds": "none", "final metrics": "audit"}
+    },
+    "coco_val2017_crossfit": {
+      "type": "crossfit",
+      "title": "COCO val2017, public checkpoints",
+      "sources": {"evaluation": "coco_val2017"},
+      "seed": 20261022,
+      "dev_fraction": 0.2,
+      "rules": {
+        "halves": "permute the evaluation IDs with the seed and cut two halves",
+        "fold f": "audit = half f; inside the opposite half dev = the first round(20%) and train = the rest",
+        "final metrics": "the union of the two audit halves: every image once per encoder seed"
+      },
+      "high_pressure": {"fraction": 0.2, "populations": ["evaluation"],
+                        "rule": "COCO-HP: top ceil(n/5) images by H of the Faster R-CNN R50-FPN full candidate pool at IoU .5; ties by image ID"},
+      "uses": {"detector training": "public checkpoint", "encoder fitting": "fold_f/train", "epoch selection": "fold_f/dev",
+               "temperature calibration": "fold_f/dev", "local-rule tuning": "fold_f/dev", "decoder tuning": "fold_f/dev",
+               "(rho, lambda) selection": "deployed constants", "risk bounds": "none",
+               "final metrics": "fold_0/audit and fold_1/audit"}
+    },
+    "crowdhuman_val_crossfit": {
+      "type": "crossfit",
+      "title": "CrowdHuman val, public checkpoints",
+      "sources": {"evaluation": "crowdhuman_val"},
+      "seed": 20261022,
+      "dev_fraction": 0.2,
+      "rules": {
+        "halves": "permute the evaluation IDs with the seed and cut two halves",
+        "fold f": "audit = half f; inside the opposite half dev = the first round(20%) and train = the rest",
+        "final metrics": "the union of the two audit halves"
+      },
+      "uses": {"detector training": "public checkpoint", "encoder fitting": "fold_f/train", "epoch selection": "fold_f/dev",
+               "temperature calibration": "fold_f/dev", "local-rule tuning": "fold_f/dev", "decoder tuning": "fold_f/dev",
+               "(rho, lambda) selection": "deployed constants", "risk bounds": "none",
+               "final metrics": "fold_0/audit and fold_1/audit"}
+    },
+    "citypersons_val_crossfit": {
+      "type": "crossfit",
+      "title": "CityPersons val, public checkpoint",
+      "sources": {"evaluation": "citypersons_val"},
+      "seed": 20261022,
+      "dev_fraction": 0.2,
+      "rules": {
+        "halves": "permute the evaluation IDs with the seed and cut two halves",
+        "fold f": "audit = half f; inside the opposite half dev = the first round(20%) and train = the rest",
+        "final metrics": "the union of the two audit halves"
+      },
+      "uses": {"detector training": "public checkpoint", "encoder fitting": "fold_f/train", "epoch selection": "fold_f/dev",
+               "temperature calibration": "fold_f/dev", "local-rule tuning": "fold_f/dev", "decoder tuning": "fold_f/dev",
+               "(rho, lambda) selection": "deployed constants", "risk bounds": "none",
+               "final metrics": "fold_0/audit and fold_1/audit"}
+    }
+  },
+  "settings": [
+    {"setting": "COCO YOLOv8n", "dataset": "COCO", "detector": "YOLOv8n", "one_to_one": false, "weights": "public COCO checkpoint", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO YOLOv12-L", "dataset": "COCO", "detector": "YOLOv12-L", "one_to_one": false, "weights": "public COCO checkpoint", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO YOLO26s O2M", "dataset": "COCO", "detector": "YOLO26s, one-to-many head", "one_to_one": false, "weights": "public COCO checkpoint", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO Faster R-CNN", "dataset": "COCO", "detector": "Faster R-CNN R50-FPN", "one_to_one": false, "weights": "public COCO checkpoint (torchvision)", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO Faster R-CNN, HP", "dataset": "COCO", "detector": "Faster R-CNN R50-FPN", "one_to_one": false, "weights": "public COCO checkpoint (torchvision)", "protocol": "coco_val2017_crossfit", "stratum": "high_pressure/evaluation", "metric": "AP on the HP images of the union", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO D-FINE-L", "dataset": "COCO", "detector": "D-FINE-L", "one_to_one": true, "weights": "public COCO checkpoint", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO DEIM-L", "dataset": "COCO", "detector": "DEIM-L", "one_to_one": true, "weights": "public COCO checkpoint", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO DEIMv2-S", "dataset": "COCO", "detector": "DEIMv2-S", "one_to_one": true, "weights": "public COCO checkpoint", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO DINO-R50", "dataset": "COCO", "detector": "DINO-R50", "one_to_one": true, "weights": "public COCO checkpoint", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "COCO YOLO26s O2O", "dataset": "COCO", "detector": "YOLO26s, one-to-one head", "one_to_one": true, "weights": "public COCO checkpoint", "protocol": "coco_val2017_crossfit", "metric": "AP", "evaluator": "pycocotools COCOeval, bbox, global cap K"},
+    {"setting": "CrowdHuman R50-FPN (focal)", "dataset": "CrowdHuman", "detector": "Faster R-CNN R50-FPN", "one_to_one": false, "weights": "trained here: deployed detector on the 15,000 training images, fold detectors on 11,250 each", "protocol": "crowdhuman_focal", "metric": "AP50, MR-2, JI", "evaluator": "CrowdHuman APMR evaluator, full-body boxes, ignore regions"},
+    {"setting": "CrowdHuman R50-FPN, 8k", "dataset": "CrowdHuman", "detector": "Faster R-CNN R50-FPN", "one_to_one": false, "weights": "trained here on the 8,000 replicate images", "protocol": "crowdhuman_8k", "metric": "AP50", "evaluator": "CrowdHuman APMR evaluator, full-body boxes, ignore regions"},
+    {"setting": "CrowdHuman DINO-R50", "dataset": "CrowdHuman", "detector": "DINO-R50", "one_to_one": true, "weights": "public CrowdHuman checkpoint", "protocol": "crowdhuman_val_crossfit", "metric": "AP50", "evaluator": "CrowdHuman APMR evaluator, full-body boxes, ignore regions"},
+    {"setting": "CrowdHuman CrowdDet", "dataset": "CrowdHuman", "detector": "CrowdDet", "one_to_one": false, "weights": "public CrowdHuman checkpoint", "protocol": "crowdhuman_val_crossfit", "metric": "AP50", "evaluator": "CrowdHuman APMR evaluator, full-body boxes, ignore regions"},
+    {"setting": "CrowdHuman DDQ-DETR", "dataset": "CrowdHuman", "detector": "DDQ-DETR", "one_to_one": true, "weights": "public CrowdHuman checkpoint", "protocol": "crowdhuman_val_crossfit", "metric": "AP50", "evaluator": "CrowdHuman APMR evaluator, full-body boxes, ignore regions"},
+    {"setting": "CityPersons R50-FPN", "dataset": "CityPersons", "detector": "Faster R-CNN R50-FPN", "one_to_one": false, "weights": "public CityPersons checkpoint", "protocol": "citypersons_val_crossfit", "metric": "MR-2, lower better", "evaluator": "official CityPersons evaluation, reasonable subset"}
+  ]
+}

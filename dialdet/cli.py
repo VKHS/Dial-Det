@@ -595,6 +595,33 @@ def tune_decoders_command(args):
     return document
 
 
+def _pairs(values, label):
+    result = {}
+    for value in values or ():
+        key, separator, path = value.partition("=")
+        if not separator or not key or not path:
+            raise ValueError(f"{label} entries take the form name=path")
+        result.setdefault(key, []).append(path)
+    return result
+
+
+def make_roles_command(args):
+    from .data_roles import make_roles
+    annotations = {key: paths[-1] for key, paths in _pairs(args.annotations, "--annotations").items()}
+    return make_roles(args.specification, annotations, args.output, args.protocols,
+                      _pairs(args.hp_pools, "--hp-pools"))
+
+
+def apply_roles_command(args):
+    from .data_roles import apply_roles
+    return {"manifests": apply_roles(args.roles, args.manifests, args.output)}
+
+
+def verify_roles_command(args):
+    from .data_roles import verify_roles
+    return verify_roles(args.roles, args.part, args.output, args.training, args.tuning or (), args.evaluation)
+
+
 def decoder_report_command(args):
     from .comparison import decoder_report
     return decoder_report(args.evaluations, args.output, args.complete or (), args.statistics or (), args.alpha)
@@ -821,6 +848,24 @@ def make_parser():
     evaluator(p)
     p.add_argument("--allow-matching-proxy", action="store_true")
     p.add_argument("--budget", type=int, default=100)
+    p = commands.add_parser("make-roles", help="Write the image-ID list of every data role from the official annotations")
+    common(p)
+    p.add_argument("--specification", help="Data-role specification; default configs/data_roles.json")
+    p.add_argument("--annotations", nargs="+", required=True,
+                   help="source=path pairs, e.g. coco_val2017=instances_val2017.json crowdhuman_train=annotation_train.odgt")
+    p.add_argument("--protocols", nargs="+", help="Build only these protocols")
+    p.add_argument("--hp-pools", nargs="+", help="protocol=manifest pairs of frozen candidate pools for the HP strata")
+    p = commands.add_parser("apply-roles", help="Assign manifest roles to exported candidates from the role lists")
+    common(p)
+    p.add_argument("--roles", required=True, help="ROLES.json written by make-roles")
+    p.add_argument("--manifests", nargs="+", required=True, help="Frozen candidate pools that hold the listed images")
+    p = commands.add_parser("verify-roles", help="Check that a run used exactly the images of the role lists")
+    common(p)
+    p.add_argument("--roles", required=True, help="ROLES.json written by make-roles")
+    p.add_argument("--part", required=True, help="fold_0, fold_1 or union for cross-fitted sets; manifest otherwise")
+    p.add_argument("--training", help="Training directory holding populations.json")
+    p.add_argument("--tuning", nargs="+", help="LOCAL_TUNING.json or DECODER_TUNING.json files")
+    p.add_argument("--evaluation", help="Evaluation directory holding per_image_audits.json")
     p = commands.add_parser("decoder-report", help="Table of every decoder from evaluations and paired statistics")
     common(p)
     p.add_argument("--evaluations", nargs="+", required=True, help="Membership-track EVALUATION.json, one per seed")
@@ -929,7 +974,9 @@ def main(argv=None):
         handlers = {"train": train_command, "infer": infer_command, "evaluate": evaluate_command,
                     "pipeline": pipeline_command, "smoke": smoke_command, "self-test": self_test_command,
                     "tune-local": tune_local_command, "fit-decoders": fit_decoders_command,
-                    "tune-decoders": tune_decoders_command, "decoder-report": decoder_report_command}
+                    "tune-decoders": tune_decoders_command, "decoder-report": decoder_report_command,
+                    "make-roles": make_roles_command, "apply-roles": apply_roles_command,
+                    "verify-roles": verify_roles_command}
         if args.command in handlers:
             result = handlers[args.command](args)
         elif args.command == "export-coco":

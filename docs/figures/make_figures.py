@@ -1808,6 +1808,128 @@ def fig21_comparison_job():
 
 
 # ----------------------------------------------------------------------------
+# Data roles in every setting
+# ----------------------------------------------------------------------------
+ROLE_COLOURS = {"fit": (TEAL, TEAL_L), "dev": (AMBER, AMBER_L), "cal": (VIOLET, VIOLET_L), "audit": (RED, RED_L),
+                "det": (GREY_D, GREY_L), "none": (AXIS, "white")}
+ROLE_MATRIX = [
+    ("detector training", [("det", "deployed: all 15,000 train\nfolds: 11,250 each"), ("det", "8,000 replicate\nimages"),
+                           ("none", "public checkpoint,\nalready trained")]),
+    ("encoder fitting", [("fit", "fit: 13,000 train\n(out-of-fold candidates)"), ("fit", "fit: the 8,000\nreplicate images"),
+                         ("fit", "train of the opposite\nhalf (COCO 2,000)")]),
+    ("epoch selection", [("dev", "dev: 2,000 train,\n500 per fold"), ("dev", "dev: the focal\n2,000"),
+                         ("dev", "dev of the opposite\nhalf (COCO 500)")]),
+    ("temperature", [("dev", "dev"), ("dev", "dev"), ("dev", "dev of the opposite half")]),
+    ("local-rule tuning", [("dev", "dev, AP at $K$ = 100"), ("dev", "dev, AP at $K$ = 100"), ("dev", "dev, AP at $K$ = 100")]),
+    ("decoder tuning", [("dev", "dev, 24 configurations"), ("dev", "dev, 24 configurations"),
+                        ("dev", "dev, 24 configurations")]),
+    ("$(\\rho,\\lambda)$ selection", [("cal", "dev AP among the\nconfigs feasible on cal."), ("none", "deployed constants"),
+                                    ("none", "deployed constants")]),
+    ("risk bounds", [("cal", "calibration: 2,000 val"), ("none", "none"), ("none", "none")]),
+    ("final metrics", [("audit", "audit: 2,370 val"), ("audit", "audit: the focal 2,370"),
+                       ("audit", "both audit halves:\nthe whole split")]),
+]
+
+
+def _segments(ax, x, y, w, h, parts, total, size=7.0):
+    start = x
+    for count, key, label in parts:
+        width = w * count / total
+        edge, fill = ROLE_COLOURS[key]
+        ax.add_patch(Rectangle((start, y), width, h, facecolor=fill, edgecolor=edge, lw=1.0, zorder=3))
+        if label:
+            text(ax, start + width / 2, y + h / 2, label, size=size, ha="center", z=5)
+        start += width
+
+
+def fig22_data_roles():
+    fig, ax = canvas(16, 10.2, 160, 102)
+    text(ax, 1.5, 100.2, "Which images serve which purpose, in every setting", size=11.5, weight="semibold")
+    text(ax, 1.5, 97.0, "configs/data_roles.json states the rules; make-roles writes the image-ID lists from the official "
+         "annotation files; no image serves two populations of one encoder fit", size=8.6, color=INK2)
+    x0, label_w, col_w, row_h, top = 1.5, 17.0, 17.4, 7.5, 92.5
+    columns = ["CrowdHuman focal", "8k replicate", "public checkpoints,\nhalf $f$"]
+    for k, name in enumerate(columns):
+        text(ax, x0 + label_w + k * col_w + col_w / 2, top - 0.6, name, size=8.4, ha="center", weight="semibold",
+             linespacing=1.2)
+    text(ax, x0, top - 0.6, "(a)  use", size=9.2, weight="semibold")
+    for row, (use, cells) in enumerate(ROLE_MATRIX):
+        y = top - 4.6 - (row + 1) * row_h
+        text(ax, x0, y + row_h / 2 - 0.3, use, size=8.2)
+        for k, (key, label) in enumerate(cells):
+            edge, fill = ROLE_COLOURS[key]
+            card(ax, x0 + label_w + k * col_w + 0.4, y + 0.5, col_w - 0.8, row_h - 1.0, fc=fill, ec=edge,
+                 lw=1.0, r=0.8, ls="--" if key == "none" else "-")
+            text(ax, x0 + label_w + k * col_w + col_w / 2, y + row_h / 2 - 0.25, label, size=6.9, ha="center",
+                 linespacing=1.25, color=INK2 if key == "none" else INK)
+    legend_y = top - 4.6 - 9 * row_h - 3.6
+    for k, (key, name) in enumerate([("fit", "fit"), ("dev", "development"), ("cal", "calibration"), ("audit", "audit"),
+                                     ("det", "detector training")]):
+        edge, fill = ROLE_COLOURS[key]
+        lx = x0 + k * 13.6
+        card(ax, lx, legend_y - 1.1, 3.0, 2.2, fc=fill, ec=edge, lw=1.0, r=0.4)
+        text(ax, lx + 3.8, legend_y, name, size=7.6)
+
+    bx, bw = 75.0, 83.5
+    text(ax, bx, top - 0.6, "(b)  CrowdHuman focal and 8k replicate", size=9.2, weight="semibold")
+    text(ax, bx, top - 4.4, "annotation_train.odgt: 15,000 images, permuted with stream (seed, 0) into four folds",
+         size=7.6, color=INK2)
+    for fold in range(4):
+        fx = bx + fold * bw / 4
+        text(ax, fx + bw / 8, top - 7.0, f"fold {fold}: 3,750", size=7.0, ha="center", weight="semibold")
+        _segments(ax, fx, top - 13.2, bw / 4, 4.6, [(500, "dev", ""), (3250, "fit", "fit 3,250")], 3750)
+    text(ax, bx, top - 15.2, "dev = 500 per fold, stream (seed, 1, k); candidates of fold k come from the detector "
+         "trained on the other three folds", size=6.9, color=INK2)
+    ax.add_patch(Rectangle((bx, top - 20.6), bw * 8000 / 15000, 3.4, facecolor="white", edgecolor=TEAL, lw=1.3,
+                           ls=(0, (4, 2)), zorder=3))
+    text(ax, bx + bw * 4000 / 15000, top - 18.9, "8k replicate: 8,000 of the 13,000 fit images, stream (seed, 3)",
+         size=7.0, ha="center", z=5)
+    text(ax, bx + bw * 8000 / 15000 + 1.2, top - 18.9, "→ its detector and encoder; dev and audit as focal",
+         size=7.0, color=INK2)
+    text(ax, bx, top - 23.6, "annotation_val.odgt: 4,370 images, stream (seed, 2); candidates from the deployed detector",
+         size=7.6, color=INK2)
+    _segments(ax, bx, top - 30.6, bw, 4.6, [(2000, "cal", "calibration 2,000: risk bounds only"),
+                                           (2370, "audit", "audit 2,370: every reported number")], 4370)
+    for start, count, label in ((0, 400, "HP 400"), (2000, 474, "HP 474")):
+        ax.add_patch(Rectangle((bx + bw * start / 4370, top - 30.6), bw * count / 4370, 4.6, facecolor="none",
+                               edgecolor=INK2, hatch="////", lw=0, zorder=4))
+        text(ax, bx + bw * (start + count / 2) / 4370, top - 32.4, label, size=6.4, ha="center", color=INK2)
+
+    text(ax, bx, top - 37.6, "(c)  public checkpoints: halves of the evaluation split, seed 20261022, "
+         "dev = 20% of the fitting half", size=9.2, weight="semibold")
+    datasets = [("COCO val2017", 5000, 2500, 500), ("CrowdHuman val", 4370, 2185, 437), ("CityPersons val", 500, 250, 50)]
+    y = top - 45.2
+    for name, total, half, dev in datasets:
+        text(ax, bx, y + 3.4, f"{name}: {total:,} images", size=7.6, weight="semibold")
+        for fold in range(2):
+            fy = y - 1.6 - fold * 3.9
+            fit = half - dev
+            parts = ([(half, "audit", f"audit {half:,}"), (dev, "dev", f"dev {dev:,}"), (fit, "fit", f"fit {fit:,}")]
+                     if fold == 0 else
+                     [(dev, "dev", f"dev {dev:,}"), (fit, "fit", f"fit {fit:,}"), (half, "audit", f"audit {half:,}")])
+            text(ax, bx + 0.2, fy + 1.5, f"fold {fold}", size=6.8, color=INK2)
+            _segments(ax, bx + 8.0, fy, bw - 8.0, 3.0, parts, 2 * half, size=6.6)
+        y -= 11.0
+    text(ax, bx, y + 3.2, "Each image is audited once per encoder seed; metrics are computed on the union; COCO-HP is the top "
+         "1,000 by $H$ of the Faster R-CNN pool.", size=7.2, color=INK2)
+
+    steps = [("configs/data_roles.json", "rules, seeds, counts,\nsixteen settings"),
+             ("make-roles", "official annotation files\n→ one list per role"),
+             ("<protocol>/<role>.txt", "image IDs, exporter order;\nROLES.json: SHA-256s, checks"),
+             ("apply-roles", "frozen candidate pools\n→ role manifests"),
+             ("pipeline", "train, tune, infer,\nevaluate"),
+             ("verify-roles", "run populations equal the\nlists → ROLES_CHECK.json")]
+    sx, sw = 1.5, 24.4
+    for k, (title, body) in enumerate(steps):
+        card(ax, sx + k * (sw + 2.1), 1.2, sw, 9.6, fc=GREY_L if k % 2 == 0 else "white", ec=AXIS, lw=1.0, r=0.9)
+        text(ax, sx + k * (sw + 2.1) + 1.1, 8.3, title, size=8.0, weight="semibold")
+        text(ax, sx + k * (sw + 2.1) + 1.1, 5.9, body, size=6.9, va="top", color=INK2, linespacing=1.3)
+        if k < len(steps) - 1:
+            arrow(ax, (sx + k * (sw + 2.1) + sw + 0.15, 6.0), (sx + (k + 1) * (sw + 2.1) - 0.15, 6.0), lw=1.1, ms=8)
+    save(fig, "fig22_data_roles")
+
+
+# ----------------------------------------------------------------------------
 # Qualitative gallery: annotated compare4 strips
 # ----------------------------------------------------------------------------
 QUAL = OUT / "qualitative"
@@ -1950,7 +2072,7 @@ FIGURES = {
     "fig09": fig09_failures, "fig10": fig10_allocation_flow, "fig11": fig11_cardinality, "fig12": fig12_risk,
     "fig13": fig13_data_roles, "fig14": fig14_settings, "fig15": fig15_decoders, "fig16": fig16_budgets,
     "fig17": fig17_mechanisms, "fig18": fig18_cost, "fig19": fig19_qualitative_pipeline,
-    "fig20": fig20_decoder_catalogue, "fig21": fig21_comparison_job,
+    "fig20": fig20_decoder_catalogue, "fig21": fig21_comparison_job, "fig22": fig22_data_roles,
     "gallery": gallery_examples, "guide": gallery_guide,
 }
 

@@ -27,6 +27,8 @@ Paper references identify the main paper or supplement; exact source files are i
 | IoU-aware calibration and Seq2Seq-NMS, fitted on the encoder's training split — Appendix E.4 | [`learned_decoders.py`](../dialdet/learned_decoders.py) | [`test_decoders.py`](../tests/test_decoders.py) |
 | Fitting, development tuning, both output tracks and the Holm-adjusted comparison table | [`comparison.py`](../dialdet/comparison.py), [`cli.py`](../dialdet/cli.py) | [`test_decoders.py`](../tests/test_decoders.py) |
 | Decoder comparison on Arrhenius: six chained stages, two archives | [`dialdet_decoders_arrhenius.sh`](../comparison/dialdet_decoders_arrhenius.sh) | executed end to end on synthetic data |
+| Data roles of every setting: specification, image-ID lists from the official annotations, manifests from the lists, run checks — Appendix B.6, Table B1 | [`data_roles.py`](../dialdet/data_roles.py), [`data_roles.json`](../configs/data_roles.json) | [`test_data_roles.py`](../tests/test_data_roles.py) |
+| Role-list job on Arrhenius | [`dialdet_data_roles_arrhenius.sh`](../data_roles/dialdet_data_roles_arrhenius.sh) | executed end to end on synthetic annotation files of the real sizes |
 | Compare4 qualitative export: selection, four-decoder panels, metric cards, archives | [`dialdet_compare4.py`](../qualitative/dialdet_compare4.py), [`dialdet_compare4_arrhenius.sh`](../qualitative/dialdet_compare4_arrhenius.sh) | [`test_qualitative.py`](../tests/test_qualitative.py) |
 | Figures of the README and this guide, with checks of every quoted analytic value | [`make_figures.py`](figures/make_figures.py) | runs its own checks before drawing |
 
@@ -64,6 +66,7 @@ The following choices specify the reference implementation, including the networ
 | Certificate arithmetic | Exact dyadic/rational witness checking and integer dynamic programs; a conservative realization distinct from the paper's floating directed-rounding implementation |
 | Cut workload | At most 2,048 enumerated maximal cliques by default; omitted cuts loosen the bound |
 | Local fallback | Threshold 0.5 until a development-tuned value is supplied; annotation-enabled pipelines tune it before audit inference |
+| Data-role streams | Seed 20261022 with NumPy streams (seed, 0) for the four detector folds, (seed, 1, k) for 500 development images per fold, (seed, 2) for the 2,000/2,370 val split and (seed, 3) for the 8,000 replicate images; cross-fitted settings take 20% of the fitting half as development |
 | Comparison grids | Table E2's 24 configurations per decoder; for the two-parameter decoders the published defaults sit at the centre of a 6 × 4 grid: CP-Cluster $(\theta,\theta_n)=(.50,.80)$, ASA-NMS $(\gamma,\alpha)=(.10,.10)$ |
 | CP-Cluster | Two message rounds, $\alpha$ = 1 then 0, overlap threshold raised by .2 after each round, suppression count capped at 2, ranking by the propagated scores |
 | ASA-NMS and ASA-NMS* | Summed top-left and bottom-right corner distances scaled by $\gamma$ times the kept box's diagonal; threshold $1-e^{-\alpha s_m}$; the * adaptation uses $r^{0.1/\gamma}$ as similarity and $q$ as unary, equal to $r$ at the published $\gamma$ |

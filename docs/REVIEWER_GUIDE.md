@@ -45,6 +45,8 @@ python run_dialdet_arrhenius.py study \
 
 The default command writes a plan. The default design has five encoder seeds and two cross-fit folds per seed. In each fold, fitting and tuning use the opposite half; the selected half is reserved for audit. The internal 80/20 fitting/development split is an explicit reference choice. A completed plan is a specification of work, not an experimental result.
 
+[data_roles/README.md](../data_roles/README.md) states for every setting which images and annotation file serve detector training, encoder fitting, epoch selection, temperature, local-rule and decoder tuning, $(\rho,\lambda)$ selection, risk bounds and final metrics. `make-roles` regenerates those image-ID lists from the official annotations with their SHA-256 values, and `verify-roles` checks a finished run against them.
+
 ## 4. Execute on the real inputs and retain all reports
 
 Run in the appropriate compute allocation; Arrhenius settings and launch previews are in [README_ARRHENIUS.txt](../README_ARRHENIUS.txt):

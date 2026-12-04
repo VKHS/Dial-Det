@@ -276,23 +276,30 @@ def assignment_targets(record, iou_threshold=.5, ignore_ioa=.5):
             "best_iou": np.maximum(best, 0)}
 
 
+def crossfit_assignment(count, seed=20261022, dev_fraction=.2):
+    if count < 6 or not 0 < dev_fraction < .5:
+        raise ValueError("Cross-fitting needs >=6 images and 0<dev_fraction<.5")
+    halves = np.array_split(np.random.default_rng(seed).permutation(count), 2)
+    folds = []
+    for fold in range(2):
+        audit, fitting = halves[fold], halves[1 - fold]
+        ndev = max(1, int(round(len(fitting) * dev_fraction)))
+        folds.append({"train": fitting[ndev:], "dev": fitting[:ndev], "audit": audit})
+    return folds
+
+
 def make_crossfit_manifests(source, output, seed=20261022, dev_fraction=.2):
     """Opposite-half fitting and evaluation for public frozen checkpoints."""
     source, output = Path(source), Path(output)
     doc = manifest_document(source)
     entries = doc["records"]
-    if len(entries) < 6 or not 0 < dev_fraction < .5:
-        raise ValueError("Cross-fitting needs >=6 images and 0<dev_fraction<.5")
-    order = np.random.default_rng(seed).permutation(len(entries))
-    halves = np.array_split(order, 2)
+    assignments = crossfit_assignment(len(entries), seed, dev_fraction)
     output.mkdir(parents=True, exist_ok=True)
     paths = []
     for fold in range(2):
-        audit, fitting = halves[fold], halves[1 - fold]
-        ndev = max(1, int(round(len(fitting) * dev_fraction)))
-        dev, train = fitting[:ndev], fitting[ndev:]
         new_entries = []
-        for role, indices in (("train", train), ("dev", dev), ("audit", audit)):
+        for role in ("train", "dev", "audit"):
+            indices = assignments[fold][role]
             for idx in indices:
                 entry = dict(entries[int(idx)])
                 entry.update(role=role, path=str((source.parent / entry["path"]).resolve()))

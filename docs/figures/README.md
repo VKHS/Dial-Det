@@ -32,6 +32,7 @@ The script needs NumPy, SciPy, Matplotlib and Pillow, and imports the `dialdet` 
 | [fig19](fig19_qualitative_pipeline.png) | compare4 qualitative job | diagram of `qualitative/` |
 | [fig20](fig20_decoder_catalogue.png) | the thirteen methods with their rules and development grids | diagram of `dialdet/decoders.py` and Table E2 |
 | [fig21](fig21_comparison_job.png) | decoder comparison job | diagram of `comparison/` |
+| [fig22](fig22_data_roles.png) | which images serve which purpose in every setting | counts and rules of `configs/data_roles.json`, B.6 and Table B1 |
 | [qualitative/](qualitative/) | seven annotated compare4 scenes and a reading guide | headers, brackets and callouts drawn over the strips in `qualitative/source/`, which are kept unmodified; identical panels are detected by exact pixel comparison |
 
 Colours follow one order throughout: teal for DIAL-Det, then amber, violet and red, with greys for baselines and context. In the qualitative strips, green and red keep their matched and unmatched meaning.
