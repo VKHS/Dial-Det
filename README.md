@@ -401,6 +401,17 @@ python -m dialdet make-tables --runs <outputs>/dialdet_tables/tables/runs --outp
 python tools/dial_values.py --values tables_out/tables.json --output ledger
 ```
 
+### Auditing run outputs
+
+[`tools/audit_run.py`](tools/audit_run.py) reads the outputs of any job and reports, check by check, what holds: every stage record re-hashes its artifacts and names the code that made it; every file a stage read was written by a stage that finished earlier; every hash has the structure of a SHA-256 digest; role lists re-hash, re-count and, given the annotation files, regenerate bit-for-bit; training folders, checkpoints and their populations agree; certificates replay through the independent checker; the value ledger holds every identity. [`validation/reference_runs/example_runs.zip`](validation/reference_runs/example_runs.zip) holds two reference runs made by the repository's own commands, a smoke run and the role lists of synthetic annotation files of the real sizes, which show what genuine records look like.
+
+```bash
+python tools/audit_run.py --root <outputs>/dialdet_tables/tables --report audit_report.json
+python tools/audit_run.py --root <outputs>/dialdet_data_roles/roles --annotations coco_val2017=instances_val2017.json \
+  crowdhuman_train=annotation_train.odgt crowdhuman_val=annotation_val.odgt citypersons_val=anno_val.mat
+python tools/audit_run.py --root <outputs> --pack audit_bundle.zip
+```
+
 ### Quick local verification
 
 From this repository, use Python 3.10 or later:
@@ -487,11 +498,11 @@ For a review, follow [REVIEWER_GUIDE.md](docs/REVIEWER_GUIDE.md). For developmen
 | [`qualitative/`](qualitative) | compare4 exporter and its Arrhenius and Alvis jobs |
 | [`configs/`](configs) | paper defaults, ablation variants, study and Arrhenius templates |
 | [`tables/`](tables) | job that produces every table and result figure from the runs, and its guide |
-| [`tools/`](tools) | value ledger: identities, orderings, `values.tex`, plot data, result figures |
+| [`tools/`](tools) | value ledger: identities, orderings, `values.tex`, plot data, result figures; audit of run outputs |
 | [`tests/`](tests) | unit, integration and release tests |
 | [`docs/`](docs) | method, experiments, datasets, ablations, reviewer guide, appendices PDF |
 | [`docs/figures/`](docs/figures) | every figure of this page and the script that regenerates them |
-| [`validation/`](validation) | recorded validation outputs |
+| [`validation/`](validation) | recorded validation outputs and reference runs |
 
 ### Regenerating the figures
 
