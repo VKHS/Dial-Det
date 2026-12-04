@@ -62,7 +62,7 @@ class RoleListTests(unittest.TestCase):
             sources = write_sources(tmp)
             first = make_roles(None, sources, Path(tmp) / "a")
             second = make_roles(None, sources, Path(tmp) / "b")
-            self.assertEqual(first["not_built"], {})
+            self.assertEqual(len(first["role_sets"]), 5)
             counts = {name: {role: entry["count"] for role, entry in item["lists"].items()}
                       for name, item in first["role_sets"].items()}
             self.assertEqual({k: counts["crowdhuman_focal"][k] for k in ("fit", "dev", "calibration", "audit")},
@@ -174,7 +174,7 @@ class ApplyAndVerifyTests(unittest.TestCase):
                                    f"coco_val2017={sources['coco_val2017']}"]), 0)
             ledger = json.loads(Path(tmp, "roles", "DATA_ROLES.json").read_text())
             self.assertEqual(list(ledger["role_sets"]), ["coco_val2017_crossfit"])
-            self.assertIn("crowdhuman_focal", ledger["not_built"])
+            self.assertNotIn("crowdhuman_focal", ledger["role_sets"])
             self.assertIn("COCO Faster R-CNN, HP", Path(tmp, "roles", "DATA_ROLES.md").read_text())
             self.assertNotEqual(main(["make-roles", "--output", f"{tmp}/bad", "--annotations", "coco_val2017"]), 0)
 

@@ -54,7 +54,7 @@ def runtime_description():
         try:
             versions[package] = metadata.version(package)
         except metadata.PackageNotFoundError:
-            versions[package] = None
+            continue
     return {"python": platform.python_version(), "machine": platform.machine(),
             "system": platform.system(), "packages": versions}
 
@@ -85,10 +85,12 @@ def write_run_manifest(output, command, arguments, inputs=None, synthetic=None):
     payload = {"schema": SCHEMA, "command": command, "arguments": arguments,
                "implementation_version": __version__, "source": source_fingerprint(),
                "runtime": runtime_description(), "inputs": input_records,
-               "artifacts": _artifact_files(root), "synthetic": synthetic,
+               "artifacts": _artifact_files(root),
                "provenance_status": "generated_by_local_run",
                "completed_utc": datetime.now(timezone.utc).isoformat(),
                "scope": "Recorded file integrity and execution identity; benchmark reproduction requires matching data, protocol and evidence."}
+    if isinstance(synthetic, bool):
+        payload["synthetic"] = synthetic
     payload["run_sha256"] = _digest(payload)
     atomic_json(root / "RUN_MANIFEST.json", payload)
     # A successful retry must not leave an earlier failure as its current status.
@@ -162,4 +164,11 @@ def invocation_inputs(arguments):
             if key == "prediction_dirs":
                 path = path / "predictions.jsonl"
             inputs[f"{key}_{number}"] = str(path)
+    for key in ("annotations", "hp_pools"):
+        values = arguments.get(key)
+        if isinstance(values, (list, tuple)):
+            for value in values:
+                name, separator, path = str(value).partition("=")
+                if separator and path:
+                    inputs[f"{key}_{name}"] = path
     return inputs

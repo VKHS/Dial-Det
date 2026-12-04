@@ -156,12 +156,12 @@ part_manifest() {
 register() {
   local root="$1" export="$2" source="$3"
   if [ "$(parts "$export")" = run ]; then
-    dial register-run --manifest "$(part_manifest "$export" run)" --predictions "$root/run/$source" --output "$root"
+    dial register-run --manifest "$(part_manifest "$export" run)" --predictions "$root/run/$source" --output "$root/registered"
   else
     retire "$root/union"
     dial merge-crossfit --manifests "$(part_manifest "$export" fold_0)" "$(part_manifest "$export" fold_1)" \
       --prediction-dirs "$root/fold_0/$source" "$root/fold_1/$source" --output "$root/union"
-    dial register-run --manifest "$root/union/manifest.json" --predictions "$root/union" --output "$root"
+    dial register-run --manifest "$root/union/manifest.json" --predictions "$root/union" --output "$root/registered"
   fi
 }
 
@@ -218,7 +218,7 @@ if stage settings; then
         dial pipeline --manifest "$(part_manifest "$export" "$part")" --seed "$seed" --epochs "$EPOCHS" --device cuda \
           --budgets $BUDGETS --decoders dialdet local greedy --in-process --output "$root/$part" < /dev/null
       done
-      [ -f "$root/RUN.json" ] || register "$root" "$export" inference < /dev/null
+      [ -f "$root/registered/RUN.json" ] || register "$root" "$export" inference < /dev/null
     done
   done < "$RUN_DIR/exports.list"
 fi
@@ -248,7 +248,7 @@ if stage mechanisms; then
     while IFS='|' read -r variant training encoder solver unit retune; do
       [ "$variant" = full ] && continue
       out="$RUNS/mechanisms/$variant/seed$seed"
-      if [ -f "$out/RUN.json" ]; then
+      if [ -f "$out/registered/RUN.json" ]; then
         echo "[KEEP] $out"
         continue
       fi
@@ -258,7 +258,7 @@ if stage mechanisms; then
           dial pipeline --manifest "$FOCAL" --seed "$seed" --epochs "$EPOCHS" --device cuda --config "$CODE_DIR/$training" \
             --budgets 100 --decoders dialdet local greedy --in-process --output "$out/run" < /dev/null
         fi
-        dial register-run --manifest "$FOCAL" --predictions "$out/run/inference" --output "$out" < /dev/null
+        dial register-run --manifest "$FOCAL" --predictions "$out/run/inference" --output "$out/registered" < /dev/null
         continue
       fi
       model="$(checkpoint "$encoder" "$seed")"
@@ -281,7 +281,7 @@ if stage mechanisms; then
       retire "$out/inference"
       dial infer --manifest "$FOCAL" --checkpoint "$model" --config "$config" "${mass[@]}" --budgets 100 \
         --decoders dialdet greedy --role audit --device cuda --output "$out/inference" < /dev/null
-      dial register-run --manifest "$FOCAL" --predictions "$out/inference" --output "$out" < /dev/null
+      dial register-run --manifest "$FOCAL" --predictions "$out/inference" --output "$out/registered" < /dev/null
     done < "$RUN_DIR/variants.list"
   done
 fi
@@ -308,7 +308,7 @@ if stage comparison; then
           --decoder-models "$out/decoder_models" --decoder-tuning "$out/tuning/DECODER_TUNING.json" \
           --precision fp16 --warmup "$WARMUP" --device cuda --output "$out/inference" < /dev/null
       done
-      [ -f "$root/RUN.json" ] || register "$root" "$export" inference < /dev/null
+      [ -f "$root/registered/RUN.json" ] || register "$root" "$export" inference < /dev/null
     done
   done
 fi
@@ -341,7 +341,7 @@ fi
 echo "[STAGE 7/13] latency of the focal audit split"
 if stage timing; then
   out="$RUNS/timing/$FOCAL_EXPORT"
-  if [ -f "$out/RUN.json" ]; then
+  if [ -f "$out/registered/RUN.json" ]; then
     echo "[KEEP] $out"
   else
     model="$(checkpoint full "$DEPLOYED_SEED")"
@@ -349,7 +349,7 @@ if stage timing; then
     retire "$out"
     pinned infer --manifest "$FOCAL" --checkpoint "$model" --config "$DEPLOYED_CONFIG" --role audit --budgets 100 \
       --decoders dialdet --precision fp16 --warmup "$WARMUP" --device cuda --output "$out/inference" < /dev/null
-    dial register-run --manifest "$FOCAL" --predictions "$out/inference" --output "$out"
+    dial register-run --manifest "$FOCAL" --predictions "$out/inference" --output "$out/registered"
   fi
 fi
 
@@ -369,18 +369,18 @@ if stage diagnostics; then
   # shellcheck disable=SC2086
   for seed in $SEEDS; do
     if [ "$seed" = "$DEPLOYED_SEED" ]; then
-      diagnose_once "$RUNS/$FOCAL_EXPORT/seed$seed/RUN.json" "$RUNS/$FOCAL_EXPORT/seed$seed/diagnostics" \
+      diagnose_once "$RUNS/$FOCAL_EXPORT/seed$seed/registered/RUN.json" "$RUNS/$FOCAL_EXPORT/seed$seed/diagnostics" \
         --exact --oracles --corruption $CORRUPTION
     else
-      diagnose_once "$RUNS/$FOCAL_EXPORT/seed$seed/RUN.json" "$RUNS/$FOCAL_EXPORT/seed$seed/diagnostics"
+      diagnose_once "$RUNS/$FOCAL_EXPORT/seed$seed/registered/RUN.json" "$RUNS/$FOCAL_EXPORT/seed$seed/diagnostics"
     fi
   done
-  diagnose_once "$RUNS/mechanisms/no_rescue/seed$DEPLOYED_SEED/RUN.json" "$RUNS/mechanisms/no_rescue/seed$DEPLOYED_SEED/diagnostics"
-  diagnose_once "$RUNS/mechanisms/no_mass_loss/seed$DEPLOYED_SEED/RUN.json" "$RUNS/mechanisms/no_mass_loss/seed$DEPLOYED_SEED/diagnostics"
+  diagnose_once "$RUNS/mechanisms/no_rescue/seed$DEPLOYED_SEED/registered/RUN.json" "$RUNS/mechanisms/no_rescue/seed$DEPLOYED_SEED/diagnostics"
+  diagnose_once "$RUNS/mechanisms/no_mass_loss/seed$DEPLOYED_SEED/registered/RUN.json" "$RUNS/mechanisms/no_mass_loss/seed$DEPLOYED_SEED/diagnostics"
   # shellcheck disable=SC2086
-  diagnose_once "$RUNS/mechanisms/no_transitivity/seed$DEPLOYED_SEED/RUN.json" \
+  diagnose_once "$RUNS/mechanisms/no_transitivity/seed$DEPLOYED_SEED/registered/RUN.json" \
     "$RUNS/mechanisms/no_transitivity/seed$DEPLOYED_SEED/diagnostics" --corruption $CORRUPTION
-  diagnose_once "$RUNS/timing/$FOCAL_EXPORT/RUN.json" "$RUNS/timing/$FOCAL_EXPORT/diagnostics"
+  diagnose_once "$RUNS/timing/$FOCAL_EXPORT/registered/RUN.json" "$RUNS/timing/$FOCAL_EXPORT/diagnostics"
 fi
 
 echo "[STAGE 9/13] clone test"
@@ -414,9 +414,9 @@ if stage dense; then
       echo "[KEEP] $out"
       continue
     fi
-    require "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/RUN.json" "Table 2 run of seed $seed (stage comparison)"
+    require "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/registered/RUN.json" "Table 2 run of seed $seed (stage comparison)"
     retire "$out"
-    dial dense-groups --run "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/RUN.json" \
+    dial dense-groups --run "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/registered/RUN.json" \
       --decoder-models "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/run/decoder_models" --output "$out" < /dev/null
   done
 fi

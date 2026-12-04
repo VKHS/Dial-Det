@@ -243,16 +243,16 @@ class TablesEndToEndTest(unittest.TestCase):
                 for export, study in (("crowdhuman_r50_fpn_focal", crowd), ("coco_yolov8n", coco), ("coco_faster_rcnn", coco)):
                     run = study.infer(tmp / "infer" / export / str(seed), seed + (7 if export == "coco_faster_rcnn" else 0),
                                       ("dialdet", "local", "greedy"), (10, 100))
-                    register_run(study.manifest, run, root / export / f"seed{seed}")
+                    register_run(study.manifest, run, root / export / f"seed{seed}" / "registered")
                 for export, study in (("crowdhuman_r50_fpn_focal", crowd), ("coco_yolov8n", coco)):
                     run = study.infer(tmp / "comparison" / export / str(seed), seed, tuple(spec["table2"]["methods"]), (100,))
-                    register_run(study.manifest, run, root / "comparison" / export / f"seed{seed}")
+                    register_run(study.manifest, run, root / "comparison" / export / f"seed{seed}" / "registered")
                 for number, variant in enumerate(v for v in spec["mechanisms"]["variants"] if v != "full"):
                     info = spec["mechanisms"]["variants"][variant]
                     config = SolverConfig(**info.get("solver", {}))
                     run = crowd.infer(tmp / "mechanisms" / variant / str(seed), 100 + 10 * number + seed, ("dialdet", "greedy"), (100,),
                                       config, info.get("unit_mass", False))
-                    register_run(crowd.manifest, run, root / "mechanisms" / variant / f"seed{seed}")
+                    register_run(crowd.manifest, run, root / "mechanisms" / variant / f"seed{seed}" / "registered")
                 for variant in spec["clone"]["variants"]:
                     differences = {"1": 0., "2": -.02, "4": -.05, "8": {"unnormalized": -.9, "no_mass_loss": -.2, "dialdet": -.05}[variant]}
                     atomic_json(root / "clone" / variant / f"seed{seed}" / "CLONE.json",
@@ -260,13 +260,13 @@ class TablesEndToEndTest(unittest.TestCase):
             for export, study in (("crowdhuman_r50_fpn_focal", crowd), ("coco_yolov8n", coco), ("coco_faster_rcnn", coco)):
                 study.native(root / export / "native")
             for seed in (1, 2):
-                diagnose_run(root / "crowdhuman_r50_fpn_focal" / f"seed{seed}" / "RUN.json",
+                diagnose_run(root / "crowdhuman_r50_fpn_focal" / f"seed{seed}" / "registered" / "RUN.json",
                              root / "crowdhuman_r50_fpn_focal" / f"seed{seed}" / "diagnostics", 100, exact=seed == 1,
                              oracles=seed == 1, corruption=(0.0, 0.2) if seed == 1 else (), log=lambda *a, **k: None)
             for variant in ("no_rescue", "no_transitivity", "no_mass_loss"):
-                diagnose_run(root / "mechanisms" / variant / "seed1" / "RUN.json", root / "mechanisms" / variant / "seed1" / "diagnostics",
+                diagnose_run(root / "mechanisms" / variant / "seed1" / "registered" / "RUN.json", root / "mechanisms" / variant / "seed1" / "diagnostics",
                              100, corruption=(0.0, 0.2) if variant == "no_transitivity" else (), log=lambda *a, **k: None)
-            dense_group_run(root / "comparison" / "crowdhuman_r50_fpn_focal" / "seed1" / "RUN.json", root / "dense" / "seed1",
+            dense_group_run(root / "comparison" / "crowdhuman_r50_fpn_focal" / "seed1" / "registered" / "RUN.json", root / "dense" / "seed1",
                             (2, 3), log=lambda *a, **k: None)
             calibration = [crowd_record(rng, f"cal{i}", int(rng.integers(3, 8))) for i in range(12)]
             policies = []

@@ -210,30 +210,28 @@ def make_roles(specification_path, annotations, output, protocols=None, pools=No
     specification = load_specification(specification_path)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    built, skipped = {}, {}
+    built = {}
     for name, protocol in specification["protocols"].items():
         if protocols and name not in protocols:
             continue
         base = specification["protocols"][protocol["base"]] if protocol["type"] == "replicate" else protocol
-        needed = set(base["sources"].values())
-        absent = sorted(needed - set(annotations))
-        if absent:
-            skipped[name] = f"annotation files not supplied: {', '.join(absent)}"
+        if not set(base["sources"].values()) <= set(annotations):
             continue
         built[name] = build_role_set(specification, name, annotations, output, pools)
     settings = []
     for setting in specification["settings"]:
         row = dict(setting)
         role_set = built.get(setting["protocol"])
-        row["role_set"] = f"{setting['protocol']}/ROLES.json" if role_set else None
-        row["counts"] = {role: entry["count"] for role, entry in role_set["lists"].items()} if role_set else None
+        if role_set:
+            row["role_set"] = f"{setting['protocol']}/ROLES.json"
+            row["counts"] = {role: entry["count"] for role, entry in role_set["lists"].items()}
         settings.append(row)
     ledger = {"schema": LEDGER_SCHEMA, "specification": str(Path(specification_path or DEFAULT_SPECIFICATION).resolve()),
               "specification_sha256": sha256_file(specification_path or DEFAULT_SPECIFICATION),
               "uses": specification["uses"], "role_sets": {
                   name: {"roles_file": f"{name}/ROLES.json", "roles_sha256": sha256_file(output / name / "ROLES.json"),
                          "lists": document["lists"], "annotation_files": document["annotation_files"]}
-                  for name, document in built.items()}, "not_built": skipped, "settings": settings}
+                  for name, document in built.items()}, "settings": settings}
     atomic_json(output / "DATA_ROLES.json", ledger)
     (output / "DATA_ROLES.md").write_text(ledger_markdown(specification, built))
     return ledger

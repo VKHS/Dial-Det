@@ -28,14 +28,14 @@
     "z": 1.96
   },
   "layout": {
-    "run": "{export}/seed{seed}/RUN.json",
+    "run": "{export}/seed{seed}/registered/RUN.json",
     "native": "{export}/native",
     "diagnostics": "{export}/seed{seed}/diagnostics/diagnostics.jsonl",
-    "timing": "timing/{export}/RUN.json",
+    "timing": "timing/{export}/registered/RUN.json",
     "timing_diagnostics": "timing/{export}/diagnostics/diagnostics.jsonl",
-    "mechanism": "mechanisms/{variant}/seed{seed}/RUN.json",
+    "mechanism": "mechanisms/{variant}/seed{seed}/registered/RUN.json",
     "mechanism_diagnostics": "mechanisms/{variant}/seed{seed}/diagnostics/diagnostics.jsonl",
-    "comparison": "comparison/{export}/seed{seed}/RUN.json",
+    "comparison": "comparison/{export}/seed{seed}/registered/RUN.json",
     "risk": "risk",
     "clone": "clone/{variant}/seed{seed}/CLONE.json",
     "dense": "dense/seed{seed}/DENSE_GROUPS.json"

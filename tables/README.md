@@ -15,7 +15,7 @@ tail -f <logs>/dialdet_tables_<jobid>.err
 | Stage | Commands | Records written |
 |---|---|---|
 | `manifests` | `apply-roles` per cross-fitted export; focal and 8k manifests of the detector job | `manifests/<export>/` |
-| `settings` | `pipeline` per export, seed and half: encoder training, local rule tuned on development (`--in-process`), inference at $K \in \{10, 25, 50, 100, 200\}$; `merge-crossfit`; `register-run` | `runs/<export>/seed<s>/RUN.json` |
+| `settings` | `pipeline` per export, seed and half: encoder training, local rule tuned on development (`--in-process`), inference at $K \in \{10, 25, 50, 100, 200\}$; `merge-crossfit`; `register-run` | `runs/<export>/seed<s>/registered/RUN.json` |
 | `native` | `native-report` with the native decoder of every export | `runs/<export>/native/` |
 | `mechanisms` | `pipeline --config configs/ablations/<variant>.json` for R, T, A and $\beta = 0$; `tune-solver` and `infer` for the quadratic objective, $\mu \equiv 1$ and $\rho = 0$ | `runs/mechanisms/<variant>/seed<s>/` |
 | `comparison` | `fit-decoders`, `tune-decoders --in-process`, `infer --decoders all --precision fp16` on one pinned core | `runs/comparison/<export>/seed<s>/` |

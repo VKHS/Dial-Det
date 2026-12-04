@@ -798,7 +798,7 @@ def smoke_command(args):
             diagnostic.append(row)
             atomic_json(output / "analytic_certificates" / f"{record.image_id}_K{k}.json", result["certificate"])
     result = {"version": __version__, "synthetic_only": True, "analytic_audits": diagnostic,
-              "analytical_certificates_checked": len(diagnostic), "neural_pipeline": None,
+              "analytical_certificates_checked": len(diagnostic),
               "note": "Synthetic execution check. These numbers are not detection-benchmark results."}
     if args.neural:
         neural = argparse.Namespace(manifest=manifest, output=str(output / "neural"), epochs=2,

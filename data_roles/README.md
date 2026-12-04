@@ -127,7 +127,7 @@ tail -f /nobackup/proj/disk/naiss2025-6-428/from-alvis/tnnls/logs/dialdet_data_r
 | `VERIFY_RUNS` | `protocol:part:run_directory` entries; a run directory holds `training/`, `tuning/` and `evaluation/` as written by `pipeline` |
 | `SPECIFICATION`, `RUN_NAME` | `configs/data_roles.json`, `roles` |
 
-Protocols whose annotation files are absent are reported and skipped. The table lands in `outputs/dialdet_data_roles/<RUN_NAME>/roles/DATA_ROLES.md`; `<tag>_minimal.zip` holds the ledger, every `ROLES.json`, the role manifests and the checks, and `<tag>_full.zip` adds every list.
+`make-roles` builds every protocol whose annotation files it is given. The table lands in `outputs/dialdet_data_roles/<RUN_NAME>/roles/DATA_ROLES.md`; `<tag>_minimal.zip` holds the ledger, every `ROLES.json`, the role manifests and the checks, and `<tag>_full.zip` adds every list.
 
 ## Enforced in every run
 

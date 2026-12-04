@@ -81,11 +81,10 @@ for pair in "coco_val2017=$COCO_VAL_ANNOTATIONS" "crowdhuman_train=$CROWDHUMAN_T
   if [ -f "$file" ]; then
     echo "[DATA] ${pair%%=*}: $file ($(sha256sum "$file" | cut -c1-16)…)"
     ANNOTATIONS+=("$pair")
-  else
-    echo "[DATA] ${pair%%=*}: not found at $file; its protocols are skipped"
   fi
 done
-[ "${#ANNOTATIONS[@]}" -gt 0 ] || { echo "[ERROR] No annotation file found" >&2; exit 2; }
+[ "${#ANNOTATIONS[@]}" -gt 0 ] || { echo "[ERROR] make-roles needs at least one annotation file" >&2; exit 2; }
+echo "[DATA] make-roles builds the protocols of these ${#ANNOTATIONS[@]} annotation files"
 
 echo "[STAGE 2/5] role lists and HP strata"
 retire "$RUN_DIR/roles"
