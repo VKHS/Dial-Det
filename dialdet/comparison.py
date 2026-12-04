@@ -79,8 +79,26 @@ def load_decoder_models(directory, names=None):
     return models, document
 
 
+def in_process_scorer(records, dataset):
+    from .evaluation_core import LOWER_IS_BETTER, image_entry, metric_function
+    metric = {"coco": "AP", "crowdhuman": "AP50", "citypersons": "MR-2"}[dataset]
+    sign = -1. if metric in LOWER_IS_BETTER else 1.
+
+    def scorer(name, index, selections):
+        entries = []
+        for record, chosen in zip(records, selections):
+            chosen = np.asarray(chosen, dtype=np.int64)
+            row = {"boxes": record.boxes[chosen].tolist(), "classes": record.classes[chosen].tolist(),
+                   "native_scores": record.scores[chosen].tolist()}
+            entries.append(image_entry(dataset, metric, record, row))
+        return sign * metric_function(dataset, metric, entries)()
+    return scorer, f"in_process_{dataset}_{metric}" + ("_negated" if sign < 0 else "")
+
+
 def development_scorer(records, budget, output, coco_annotations=None, crowdhuman_annotations=None,
-                       crowdhuman_evaluator=None, allow_matching_proxy=False):
+                       crowdhuman_evaluator=None, allow_matching_proxy=False, dataset=None, in_process=False):
+    if in_process:
+        return in_process_scorer(records, dataset)
     image_ids = [record.image_id for record in records]
     if coco_annotations:
         def scorer(name, index, selections):

@@ -143,8 +143,8 @@ def load_citypersons_annotations(annotations_file: str | Path, dataset_split: st
     ``all`` retains every pedestrian (source class 1). ``reasonable`` additionally
     ignores pedestrian boxes with height below 50 or visible/full area below
     0.65. Other source classes remain ignored regions for the pedestrian class.
-    This target preparation does not implement official CityPersons MR: that
-    evaluator also applies detection-range filtering and its matching protocol.
+    CityPersons MR-2 in dialdet.evaluation_core adds the detection-height filter
+    and the matching protocol of the reasonable setup to these targets.
 
     Primary format reference:
     https://github.com/cvgroup-njust/CityPersons/blob/master/annotations/README.txt

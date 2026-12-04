@@ -5,7 +5,10 @@ Every figure in this folder is produced by [`make_figures.py`](make_figures.py) 
 ```bash
 python docs/figures/make_figures.py            # all figures
 python docs/figures/make_figures.py fig07 fig08  # a subset
+python docs/figures/make_figures.py --values tables_out/tables.json --output measured  # result figures from a run
 ```
+
+With `--values`, the result figures (fig12 and fig14–fig18) are drawn from the `tables.json` that `make-tables` writes, and their annotations state the measured counts, intervals and regression values; the [tables guide](../../tables/README.md) describes the run that produces it.
 
 The script needs NumPy, SciPy, Matplotlib and Pillow, and imports the `dialdet` package. Before drawing, it recomputes every analytic value quoted in the paper from `dialdet.objective` (the cut-offs .86 and .40, the exchange boundaries .84, .56 and .36, Examples C1 and C2), checks the closed-form exchange boundary against the executed objective on a grid, checks that each transcribed table is internally consistent (for example $S-L=\Delta_{100}$ in every row of Table 1 and Eq. (9) reproducing every bound of Table F1), and stops on any mismatch.
 

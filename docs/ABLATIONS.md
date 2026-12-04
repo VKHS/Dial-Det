@@ -81,10 +81,12 @@ automatically merge separate variant runs into that format. Preserve each
 variant's complete run records when preparing such an analysis, and do not pool
 predictions from different encoder seeds as one detector.
 
-These four removals cover a useful subset of the appendix's experiments. They do
-not implement the entire quadratic/full objective × greedy/structured search ×
-mass-loss factorial, the unnormalized-coverage variant or the complete
-mechanism-diagnostic study. The comparison decoders of Table 2 and greedy `G`
+These four removals are the trained variants of the appendix's mechanism study.
+The quadratic/full objective × greedy/structured search × mass-loss factorial,
+the unnormalized-coverage variant N and the price removal P add solver settings
+to these encoders; [`configs/tables.json`](../configs/tables.json) states every
+cell and retuning grid, and the tables job runs them all
+([tables guide](../tables/README.md)). The comparison decoders of Table 2 and greedy `G`
 run alongside DIAL-Det within each run (`infer --decoders`, see
 [comparison/README.md](../comparison/README.md)); they are distinct from
 retrained encoder ablations. Scope is tabulated in

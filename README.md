@@ -386,10 +386,20 @@ Every detector of the sixteen settings has an export preset in [`configs/detecto
 | Dataset | Native annotation input | Quality used by the allocator | Evaluation |
 |---|---|---|---|
 | COCO | Instances JSON | Mean of ten probabilities at IoU 0.50–0.95 | Official `pycocotools` AP; global $K$ applied before the evaluator's per-category cap |
-| CrowdHuman | Full-body ODGT, including ignore regions | Probability at IoU 0.50 | Native prediction ODGT; AP50/MR through a local upstream CrowdDetection evaluator checkout; JI remains external |
-| CityPersons | Official MATLAB annotations | Probability at IoU 0.50 | Candidate export, training, allocation and matching audits; official CityPersons MR remains external |
+| CrowdHuman | Full-body ODGT, including ignore regions | Probability at IoU 0.50 | Native prediction ODGT; AP50/MR through a local upstream CrowdDetection evaluator checkout; AP50, MR⁻² and JI in process for the tables |
+| CityPersons | Official MATLAB annotations | Probability at IoU 0.50 | Candidate export, training, allocation and matching audits; MR⁻² of the reasonable setup in process for the tables |
 
 The CLI selects the dataset's quality target from the manifest and rejects conflicting explicit dataset options. The implemented comparison track changes membership and preserves native detector scores. See the [dataset workflows](docs/DATASETS.md) for export and evaluation commands, [detectors/README.md](detectors/README.md) for every detector, and the [implementation map](docs/IMPLEMENTATION_STATUS.md) for comparison tracks and controls.
+
+### Tables of the paper and appendices
+
+One Arrhenius job, [`tables/dialdet_tables_arrhenius.sh`](tables/dialdet_tables_arrhenius.sh), runs every encoder seed of the sixteen settings, the native decoders, the mechanism cells and removals, the eleven decoders of Table 2, the risk family, the latency run and the per-image diagnostics, then `make-tables` writes Tables 1–2, B2, D1, E2, E3 and F1–F6 as Markdown, CSV and LaTeX, and [`tools/dial_values.py`](tools/dial_values.py) checks the identities and orderings of Appendix H, writes `values.tex` and the plot data, and redraws the result figures from the measured values. Metrics and bootstrap replicates come from [`dialdet/evaluation_core.py`](dialdet/evaluation_core.py); the run layout, families and grids from [`configs/tables.json`](configs/tables.json). The [tables guide](tables/README.md) maps every table to its records.
+
+```bash
+sbatch tables/dialdet_tables_arrhenius.sh
+python -m dialdet make-tables --runs <outputs>/dialdet_tables/tables/runs --output tables_out --workers 8
+python tools/dial_values.py --values tables_out/tables.json --output ledger
+```
 
 ### Quick local verification
 
@@ -476,6 +486,8 @@ For a review, follow [REVIEWER_GUIDE.md](docs/REVIEWER_GUIDE.md). For developmen
 | [`detectors/`](detectors) | export presets of the sixteen detectors, CrowdHuman detector training, native checks; detector job for Arrhenius |
 | [`qualitative/`](qualitative) | compare4 exporter and its Arrhenius and Alvis jobs |
 | [`configs/`](configs) | paper defaults, ablation variants, study and Arrhenius templates |
+| [`tables/`](tables) | job that produces every table and result figure from the runs, and its guide |
+| [`tools/`](tools) | value ledger: identities, orderings, `values.tex`, plot data, result figures |
 | [`tests/`](tests) | unit, integration and release tests |
 | [`docs/`](docs) | method, experiments, datasets, ablations, reviewer guide, appendices PDF |
 | [`docs/figures/`](docs/figures) | every figure of this page and the script that regenerates them |

@@ -180,7 +180,7 @@ class EvidenceModel(nn.Module):
 
     def forward(self, boxes: torch.Tensor, classes: torch.Tensor, scores: torch.Tensor,
                 features: torch.Tensor, image_size: tuple[int, int], temperature: float = 1.0,
-                p: float = 2.0, quality_mode: str = "coco") -> dict[str, torch.Tensor]:
+                p: float = 2.0, quality_mode: str = "coco", clock=None) -> dict[str, torch.Tensor]:
         if quality_mode not in {"coco", "iou50"}:
             raise ValueError("quality_mode must be 'coco' or 'iou50'")
         if not temperature > 0 or not p >= 1:
@@ -203,6 +203,8 @@ class EvidenceModel(nn.Module):
         appearance = features if c.use_appearance else torch.zeros_like(features)
         graph = build_support(boxes, classes, appearance, c.overlap_threshold, c.rescue_k,
                               c.distance_gate, c.rescue_same_class, c.use_rescue)
+        if clock is not None:
+            clock("support")
         normalizer = boxes.new_tensor([w_image, h_image, w_image, h_image])
         geometry = boxes / normalizer
         app = F.gelu(self.appearance_projection(appearance))
@@ -227,6 +229,8 @@ class EvidenceModel(nn.Module):
         r[right, left] = probabilities
         r = r + torch.eye(n, device=h.device, dtype=r.dtype)
         d = r.pow(p).sum(dim=0)
+        if clock is not None:
+            clock("encoder")
         return {"q": q, "r": r, "d": d, "quality_logits": quality_logits,
                 "quality_probs": quality_probs, "pair_logits": logits,
                 "pair_mask": pair_mask, "embeddings": h, **graph}

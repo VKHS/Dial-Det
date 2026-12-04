@@ -1,0 +1,674 @@
+{
+  "schema": "dialdet-tables-v1",
+  "detectors": "configs/detectors.json",
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "deployed_seed": 1,
+  "budgets": [
+    10,
+    25,
+    50,
+    100,
+    200
+  ],
+  "primary_budget": 100,
+  "small_budget": 10,
+  "iou": 0.5,
+  "high_pressure_fraction": 0.2,
+  "bootstrap": {
+    "repeats": 2000,
+    "seed": 20261022,
+    "regression_repeats": 20000,
+    "alpha": 0.05,
+    "z": 1.96
+  },
+  "layout": {
+    "run": "{export}/seed{seed}/RUN.json",
+    "native": "{export}/native",
+    "diagnostics": "{export}/seed{seed}/diagnostics/diagnostics.jsonl",
+    "timing": "timing/{export}/RUN.json",
+    "timing_diagnostics": "timing/{export}/diagnostics/diagnostics.jsonl",
+    "mechanism": "mechanisms/{variant}/seed{seed}/RUN.json",
+    "mechanism_diagnostics": "mechanisms/{variant}/seed{seed}/diagnostics/diagnostics.jsonl",
+    "comparison": "comparison/{export}/seed{seed}/RUN.json",
+    "risk": "risk",
+    "clone": "clone/{variant}/seed{seed}/CLONE.json",
+    "dense": "dense/seed{seed}/DENSE_GROUPS.json"
+  },
+  "settings": [
+    {
+      "key": "coco_yolov8n",
+      "setting": "COCO YOLOv8n",
+      "dataset": "coco",
+      "label": "YOLOv8n",
+      "one_to_one": false
+    },
+    {
+      "key": "coco_yolov12l",
+      "setting": "COCO YOLOv12-L",
+      "dataset": "coco",
+      "label": "YOLOv12-L",
+      "one_to_one": false
+    },
+    {
+      "key": "coco_yolo26s_o2m",
+      "setting": "COCO YOLO26s O2M",
+      "dataset": "coco",
+      "label": "YOLO26s O2M",
+      "one_to_one": false
+    },
+    {
+      "key": "coco_faster_rcnn",
+      "setting": "COCO Faster R-CNN",
+      "dataset": "coco",
+      "label": "Faster R-CNN",
+      "one_to_one": false
+    },
+    {
+      "key": "coco_faster_rcnn_hp",
+      "setting": "COCO Faster R-CNN, HP",
+      "dataset": "coco",
+      "label": "Faster R-CNN, HP",
+      "one_to_one": false
+    },
+    {
+      "key": "coco_dfine_l",
+      "setting": "COCO D-FINE-L",
+      "dataset": "coco",
+      "label": "D-FINE-L",
+      "one_to_one": true
+    },
+    {
+      "key": "coco_deim_l",
+      "setting": "COCO DEIM-L",
+      "dataset": "coco",
+      "label": "DEIM-L",
+      "one_to_one": true
+    },
+    {
+      "key": "coco_deimv2_s",
+      "setting": "COCO DEIMv2-S",
+      "dataset": "coco",
+      "label": "DEIMv2-S",
+      "one_to_one": true
+    },
+    {
+      "key": "coco_dino_r50",
+      "setting": "COCO DINO-R50",
+      "dataset": "coco",
+      "label": "DINO-R50",
+      "one_to_one": true
+    },
+    {
+      "key": "coco_yolo26s_o2o",
+      "setting": "COCO YOLO26s O2O",
+      "dataset": "coco",
+      "label": "YOLO26s O2O",
+      "one_to_one": true
+    },
+    {
+      "key": "crowdhuman_r50_fpn_focal",
+      "setting": "CrowdHuman R50-FPN (focal)",
+      "dataset": "crowdhuman",
+      "label": "R50-FPN (focal)",
+      "one_to_one": false
+    },
+    {
+      "key": "crowdhuman_r50_fpn_8k",
+      "setting": "CrowdHuman R50-FPN, 8k",
+      "dataset": "crowdhuman",
+      "label": "R50-FPN, 8k",
+      "one_to_one": false
+    },
+    {
+      "key": "crowdhuman_dino_r50",
+      "setting": "CrowdHuman DINO-R50",
+      "dataset": "crowdhuman",
+      "label": "DINO-R50",
+      "one_to_one": true
+    },
+    {
+      "key": "crowdhuman_crowddet",
+      "setting": "CrowdHuman CrowdDet",
+      "dataset": "crowdhuman",
+      "label": "CrowdDet",
+      "one_to_one": false
+    },
+    {
+      "key": "crowdhuman_ddq_detr",
+      "setting": "CrowdHuman DDQ-DETR",
+      "dataset": "crowdhuman",
+      "label": "DDQ-DETR",
+      "one_to_one": true
+    },
+    {
+      "key": "citypersons_r50_fpn",
+      "setting": "CityPersons R50-FPN",
+      "dataset": "citypersons",
+      "label": "R50-FPN",
+      "one_to_one": false
+    }
+  ],
+  "focal": "crowdhuman_r50_fpn_focal",
+  "high_pressure_setting": "coco_faster_rcnn_hp",
+  "high_pressure_gain_setting": "coco_faster_rcnn_hp",
+  "families": {
+    "allocation": {
+      "label": "Allocation",
+      "statistic": "S - L at K = 100, one per setting of Table 1",
+      "size": 16
+    },
+    "budget": {
+      "label": "Budget",
+      "statistic": "S - L at K = 10, one per setting",
+      "size": 16
+    },
+    "mechanism": {
+      "label": "Mechanism",
+      "statistic": "objective, search and mass-loss contrasts and their interaction (factorial); removals R, T, N, P, A",
+      "size": 9
+    },
+    "external": {
+      "label": "External",
+      "statistic": "DIAL-Det against each re-run decoder of Table 2",
+      "size": 11
+    },
+    "pooled_one_to_one": {
+      "label": "Pooled one-to-one",
+      "statistic": "mean of the five one-to-one COCO contrasts",
+      "size": 1
+    }
+  },
+  "mechanisms": {
+    "export": "crowdhuman_r50_fpn_focal",
+    "metric": "AP50",
+    "budget": 100,
+    "variants": {
+      "full": {
+        "layout": "run",
+        "training": "configs/ablations/full.json"
+      },
+      "no_mass_loss": {
+        "training": "configs/ablations/no_mass_loss.json"
+      },
+      "quadratic": {
+        "encoder": "full",
+        "solver": {
+          "eta": 0.0
+        },
+        "retune": {
+          "rho": [
+            0.02,
+            0.04,
+            0.06,
+            0.08,
+            0.12,
+            0.16
+          ],
+          "lam": [
+            1.0,
+            1.25,
+            1.5,
+            2.0
+          ]
+        }
+      },
+      "quadratic_no_mass_loss": {
+        "encoder": "no_mass_loss",
+        "solver": {
+          "eta": 0.0
+        },
+        "retune": {
+          "rho": [
+            0.02,
+            0.04,
+            0.06,
+            0.08,
+            0.12,
+            0.16
+          ],
+          "lam": [
+            1.0,
+            1.25,
+            1.5,
+            2.0
+          ]
+        }
+      },
+      "no_rescue": {
+        "training": "configs/ablations/no_rescue.json"
+      },
+      "no_transitivity": {
+        "training": "configs/ablations/no_transitivity.json"
+      },
+      "no_appearance": {
+        "training": "configs/ablations/no_appearance.json"
+      },
+      "unit_mass": {
+        "encoder": "full",
+        "unit_mass": true,
+        "retune": {
+          "eta": [
+            0.05,
+            0.1,
+            0.15,
+            0.2,
+            0.3,
+            0.4,
+            0.6,
+            0.8
+          ]
+        }
+      },
+      "no_price": {
+        "encoder": "full",
+        "solver": {
+          "rho": 0.0
+        }
+      }
+    },
+    "cells": {
+      "F_S_on": [
+        "full",
+        "dialdet"
+      ],
+      "F_G_on": [
+        "full",
+        "greedy"
+      ],
+      "Q_S_on": [
+        "quadratic",
+        "dialdet"
+      ],
+      "Q_G_on": [
+        "quadratic",
+        "greedy"
+      ],
+      "F_S_off": [
+        "no_mass_loss",
+        "dialdet"
+      ],
+      "F_G_off": [
+        "no_mass_loss",
+        "greedy"
+      ],
+      "Q_S_off": [
+        "quadratic_no_mass_loss",
+        "dialdet"
+      ],
+      "Q_G_off": [
+        "quadratic_no_mass_loss",
+        "greedy"
+      ],
+      "R": [
+        "no_rescue",
+        "dialdet"
+      ],
+      "T": [
+        "no_transitivity",
+        "dialdet"
+      ],
+      "A": [
+        "no_appearance",
+        "dialdet"
+      ],
+      "N": [
+        "unit_mass",
+        "dialdet"
+      ],
+      "P": [
+        "no_price",
+        "dialdet"
+      ]
+    },
+    "contrasts": [
+      {
+        "name": "objective",
+        "label": "full objective F over quadratic Q",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "Q_S_on"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "search",
+        "label": "Algorithm 1 search over greedy",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "F_G_on"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "mass_loss",
+        "label": "mass loss, under F",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "F_S_off"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "mass_loss_quadratic",
+        "label": "mass loss, under Q",
+        "terms": [
+          [
+            1,
+            "Q_S_on"
+          ],
+          [
+            -1,
+            "Q_S_off"
+          ]
+        ],
+        "test": false
+      },
+      {
+        "name": "interaction",
+        "label": "interaction",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "F_S_off"
+          ],
+          [
+            -1,
+            "Q_S_on"
+          ],
+          [
+            1,
+            "Q_S_off"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "removal_R",
+        "label": "-R, no rescue branch",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "R"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "removal_T",
+        "label": "-T, gamma = 0",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "T"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "removal_N",
+        "label": "-N, mu = 1, eta retuned",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "N"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "removal_P",
+        "label": "-P, rho = 0",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "P"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "removal_A",
+        "label": "-A, no appearance",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "A"
+          ]
+        ],
+        "test": true
+      },
+      {
+        "name": "removal_M",
+        "label": "-M, beta = 0",
+        "terms": [
+          [
+            1,
+            "F_S_on"
+          ],
+          [
+            -1,
+            "F_S_off"
+          ]
+        ],
+        "test": false
+      }
+    ]
+  },
+  "table2": {
+    "export": "crowdhuman_r50_fpn_focal",
+    "budget": 100,
+    "methods": {
+      "nms": {
+        "label": "Greedy NMS, tuned",
+        "group": "native"
+      },
+      "soft_nms": {
+        "label": "Soft-NMS",
+        "group": "native"
+      },
+      "diou_nms": {
+        "label": "DIoU-NMS",
+        "group": "native"
+      },
+      "cp_cluster": {
+        "label": "CP-Cluster",
+        "group": "native"
+      },
+      "iou_calibration": {
+        "label": "IoU-calibration",
+        "group": "own"
+      },
+      "seq2seq_nms": {
+        "label": "Seq2Seq-NMS",
+        "group": "own"
+      },
+      "asa_nms": {
+        "label": "ASA-NMS",
+        "group": "own"
+      },
+      "appearance_qubo": {
+        "label": "Appearance QUBO",
+        "group": "own"
+      },
+      "local": {
+        "label": "Local rule L",
+        "group": "ours"
+      },
+      "asa_nms_star": {
+        "label": "ASA-NMS*",
+        "group": "ours"
+      },
+      "dpp_map_star": {
+        "label": "DPP-MAP*",
+        "group": "ours"
+      },
+      "dialdet": {
+        "label": "DIAL-Det S",
+        "group": "ours"
+      }
+    },
+    "own": [
+      "soft_nms",
+      "cp_cluster",
+      "iou_calibration",
+      "dialdet"
+    ],
+    "evidence_methods": [
+      "local",
+      "asa_nms_star",
+      "dpp_map_star",
+      "dialdet",
+      "greedy"
+    ],
+    "coco": {
+      "coco_yolov8n": "COCO v8n",
+      "coco_faster_rcnn": "COCO FR"
+    },
+    "coco_methods": [
+      "nms",
+      "soft_nms",
+      "diou_nms",
+      "cp_cluster",
+      "iou_calibration",
+      "asa_nms",
+      "appearance_qubo",
+      "local",
+      "asa_nms_star",
+      "dpp_map_star",
+      "dialdet"
+    ]
+  },
+  "risk": {
+    "targets": {
+      "waste": 0.05,
+      "shortfall": 0.1
+    },
+    "alpha": 0.05,
+    "hypotheses": 48,
+    "budget": 100
+  },
+  "diagnostics": {
+    "corruption_shares": [
+      0.0,
+      0.05,
+      0.1,
+      0.2
+    ],
+    "corruption_variants": {
+      "deployed": "full",
+      "gamma_zero": "no_transitivity"
+    },
+    "identity_variants": {
+      "full": "Full model",
+      "no_rescue": "-R, no rescue branch",
+      "no_transitivity": "-T, gamma = 0",
+      "no_mass_loss": "-M, beta = 0"
+    },
+    "oracles": {
+      "learned": "learned evidence",
+      "quality": "oracle quality",
+      "identity_support": "identity oracle in support",
+      "identity": "identity oracle",
+      "both": "both oracles",
+      "both_exact": "both + exact search"
+    },
+    "soft_target_ms": 8.0
+  },
+  "dense_groups": {
+    "sizes": [
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "overlap": 0.3
+  },
+  "clone": {
+    "copies": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "variants": {
+      "unnormalized": {
+        "label": "unnormalized coverage",
+        "encoder": "full",
+        "unit_mass": true
+      },
+      "no_mass_loss": {
+        "label": "no mass loss",
+        "encoder": "no_mass_loss",
+        "unit_mass": false
+      },
+      "dialdet": {
+        "label": "DIAL-Det",
+        "encoder": "full",
+        "unit_mass": false
+      }
+    }
+  },
+  "regression": {
+    "predicted": "crowdhuman_r50_fpn_focal",
+    "without": "coco_faster_rcnn_hp",
+    "confidence": 0.95
+  },
+  "holm_survivors_k100": [
+    "coco_yolov8n",
+    "coco_yolov12l",
+    "coco_yolo26s_o2m",
+    "coco_faster_rcnn",
+    "coco_faster_rcnn_hp",
+    "crowdhuman_r50_fpn_focal",
+    "crowdhuman_r50_fpn_8k"
+  ]
+}

@@ -361,7 +361,7 @@ def export_citypersons(image_root: str | Path, annotations_file: str | Path, out
     image_root points at the selected Cityscapes leftImg8bit split directory,
     which contains one child directory per city. A local torchvision-compatible
     checkpoint is required. Prepared targets retain the requested all/reasonable
-    subset; official CityPersons MR evaluation remains a separate operation.
+    subset; dialdet.evaluation_core computes CityPersons MR-2 from these targets.
     """
     import torch
     from PIL import Image

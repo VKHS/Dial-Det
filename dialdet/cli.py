@@ -218,17 +218,23 @@ def infer_command(args):
             atomic_json(output / relative, policy)
             policy_files[(method, budget)], policies[(method, budget)] = relative, policy
     predictions = []
+    for record in records[:max(0, int(getattr(args, "warmup", 0) or 0))]:
+        predict_record(record, model, temperature=temperature, p=config.p, quality_mode=quality_mode,
+                       device=args.device, precision=getattr(args, "precision", "fp32"))
     for number, record in enumerate(records):
         start = time.perf_counter()
+        stages = {}
         evidence = predict_record(record, model, temperature=temperature, p=config.p,
-                                  quality_mode=quality_mode, device=args.device)
+                                  quality_mode=quality_mode, device=args.device, timings=stages,
+                                  precision=getattr(args, "precision", "fp32"))
         evidence_seconds = time.perf_counter() - start
         q, r = np.asarray(evidence["q"], dtype=np.float64), np.asarray(evidence["r"], dtype=np.float64)
-        mass = np.power(r, config.p).sum(axis=0)
+        unit_mass = bool(getattr(args, "unit_mass", False))
+        mass = np.ones(len(q)) if unit_mass else np.power(r, config.p).sum(axis=0)
         tag = f"{number:06d}_{record_hash(record)[:12]}"
         evidence_path = output / "evidence" / f"{tag}.npz"
         evidence_path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(evidence_path, q=q, r=r, d=mass, candidate_ids=record.ids,
+        np.savez_compressed(evidence_path, q=q, r=r, d=np.power(r, config.p).sum(axis=0), candidate_ids=record.ids,
                             quality_probs=evidence["quality_probs"], support=evidence["support"],
                             overlap=evidence["overlap"], rescue=evidence["rescue"])
         evidence_hash = sha256_file(evidence_path)
@@ -267,6 +273,7 @@ def infer_command(args):
                        "candidate_export_hash": record_hash(record), "evidence_seconds": evidence_seconds,
                        "decode_seconds": seconds, "candidate_semantic_hash": semantic_hash,
                        "track": "membership_native_scores", "evidence": str(evidence_path.relative_to(output)),
+                       "mass": "unit" if unit_mass else "sum",
                        "evidence_sha256": evidence_hash, "policy": policy_files[(method, budget)],
                        "policy_sha256": policies[(method, budget)]["policy_sha256"],
                        "policy_binding_sha256": policies[(method, budget)]["binding_sha256"]}
@@ -277,7 +284,8 @@ def infer_command(args):
                                certificate=str(cert_path.relative_to(output)),
                                certificate_sha256=sha256_file(cert_path),
                                fallback_reason=result.get("fallback_reason"),
-                               solver_seconds=result.get("timings", {}).get("total_seconds", None))
+                               solver_seconds=result.get("timings", {}).get("total_seconds", None),
+                               stage_seconds=_stage_seconds(stages, result.get("timings", {})))
                 predictions.append(row)
         print(f"[INFER] {number+1}/{len(records)} image={record.image_id} candidates={len(record.ids)}", flush=True)
     with (output / "predictions.jsonl").open("w") as stream:
@@ -288,6 +296,8 @@ def infer_command(args):
                "output": str(output.resolve()), "checkpoint_sha256": sha256_file(args.checkpoint),
                "manifest_sha256": sha256_file(args.manifest), "solver": asdict(config),
                "quality_mode": quality_mode, "temperature": temperature, "role": args.role,
+               "unit_mass": bool(getattr(args, "unit_mass", False)),
+               "precision": getattr(args, "precision", "fp32"),
                "policy_schema": "dialdet-complete-policy-v1", "policies": list(policy_files.values()),
                "is_synthetic": classify_synthetic(manifest_document(args.manifest), records),
                "scores": "native detector scores preserved; own_scores hold each method's output scores",
@@ -296,6 +306,13 @@ def infer_command(args):
                "decoder_models_sha256": models_sha}
     atomic_json(output / "INFERENCE.json", summary)
     return summary
+
+
+def _stage_seconds(stages, timings):
+    total = timings.get("total_seconds", 0.)
+    checking = timings.get("independent_check_seconds", 0.)
+    return {"support": stages.get("support"), "encoder": stages.get("encoder"), "transfer": stages.get("transfer"),
+            "allocation": total - checking, "checking": checking}
 
 
 def _track_scores(record, selected, row, track):
@@ -483,7 +500,10 @@ def tune_local_command(args):
     crowd_annotations = getattr(args, "crowdhuman_annotations", None)
     crowd_evaluator = getattr(args, "crowdhuman_evaluator", None)
     official_crowd = bool(crowd_annotations and crowd_evaluator)
-    if not coco_annotations and not official_crowd and not args.allow_matching_proxy:
+    in_process = bool(getattr(args, "in_process", False))
+    if in_process:
+        coco_annotations, official_crowd = None, False
+    if not coco_annotations and not official_crowd and not in_process and not args.allow_matching_proxy:
         raise ValueError("AP tuning needs --coco-annotations, or --crowdhuman-annotations with --crowdhuman-evaluator; explicitly choose --allow-matching-proxy only for diagnostic tuning")
     model, metadata = load_evidence_checkpoint(args.checkpoint, args.device)
     if {r.image_id for r in records} & set(metadata.get("train_image_ids", [])):
@@ -494,10 +514,14 @@ def tune_local_command(args):
                 p=float(_metadata_value(metadata, "p", 2.)),
                 quality_mode=quality_mode, device=args.device) for r in records]
     results = []
+    if in_process:
+        from .comparison import in_process_scorer
+        in_scorer, in_metric = in_process_scorer(records, manifest_document(args.manifest)["dataset"])
     for threshold in (.3 + .025 * i for i in range(24)):
-        predictions, counts = [], []
+        predictions, counts, selections = [], [], []
         for record, ev in zip(records, evidence):
             chosen = local_rule(ev["q"], ev["r"], args.budget, threshold, record.ids)
+            selections.append(chosen)
             counts.append(len(maximum_matching(record, chosen)))
             if coco_annotations:
                 predictions.extend(coco_predictions(record, chosen))
@@ -514,6 +538,8 @@ def tune_local_command(args):
                         [row["ID"] for row in predictions], args.budget, crowd_evaluator,
                         Path(args.output) / "crowdhuman_tuning" / f"threshold_{len(results):02d}")
             score = metrics["metrics"]["AP50"]
+        elif in_process:
+            score = in_scorer("local", len(results), selections)
         else:
             score = float(np.mean(counts))
         if score is None or not np.isfinite(score):
@@ -522,7 +548,8 @@ def tune_local_command(args):
     best = max(results, key=lambda x: (x["score"], -x["threshold"]))
     result = {"best_threshold": best["threshold"], "grid": results, "budget": args.budget,
               "metric": ("official_COCO_AP" if coco_annotations else
-                         "official_CrowdHuman_AP50" if official_crowd else "mean_maximum_matches_PROXY"),
+                         "official_CrowdHuman_AP50" if official_crowd else
+                         in_metric if in_process else "mean_maximum_matches_PROXY"),
               "quality_mode": quality_mode,
               "is_synthetic": classify_synthetic(manifest_document(args.manifest), records),
               "annotations_sha256": sha256_file(coco_annotations or crowd_annotations)
@@ -581,7 +608,8 @@ def tune_decoders_command(args):
     coco = getattr(args, "coco_annotations", None)
     crowd = getattr(args, "crowdhuman_annotations", None)
     scorer, metric = development_scorer(records, args.budget, args.output, coco, crowd,
-                                        getattr(args, "crowdhuman_evaluator", None), args.allow_matching_proxy)
+                                        getattr(args, "crowdhuman_evaluator", None), args.allow_matching_proxy,
+                                        manifest_document(args.manifest)["dataset"], getattr(args, "in_process", False))
     decoders = tune_decoders(records, methods, args.budget, scorer, evidence, models,
                              log=lambda message: print(message, flush=True))
     document = {"schema": TUNING_SCHEMA, "budget": args.budget, "metric": metric, "decoders": decoders,
@@ -699,7 +727,7 @@ def pipeline_command(args):
     inference.role = "audit"
     tuning, fitted = None, None
     methods = expand_methods(getattr(args, "decoders", None) or DEFAULT_METHODS)
-    official = bool(getattr(args, "coco_annotations", None) or
+    official = bool(getattr(args, "coco_annotations", None) or getattr(args, "in_process", False) or
                     (getattr(args, "crowdhuman_annotations", None) and getattr(args, "crowdhuman_evaluator", None)))
     if tuple(methods) != DEFAULT_METHODS:
         learned = [name for name in methods if name in LEARNED_DECODERS]
@@ -818,6 +846,47 @@ def verify_run_command(args):
     return result
 
 
+def tune_solver_command(args):
+    from .mechanisms import tune_solver
+    _device_check(args.device)
+    retune = json.loads(Path(args.retune).read_text()) if Path(args.retune).is_file() else json.loads(args.retune)
+    fixed = json.loads(args.fixed) if args.fixed else None
+    return tune_solver(args.manifest, args.checkpoint, args.output, retune, solver_config(args), fixed,
+                       args.budget, args.unit_mass, args.device, args.search)
+
+
+def diagnose_command(args):
+    from .diagnostics import diagnose_run
+    return diagnose_run(args.run, args.output, args.budget, args.exact, args.oracles, args.corruption or (),
+                        args.iou, args.time_limit, args.limit)
+
+
+def dense_groups_command(args):
+    from .diagnostics import dense_group_run
+    models = None
+    if args.decoder_models:
+        from .comparison import load_decoder_models
+        models = load_decoder_models(args.decoder_models)
+    return dense_group_run(args.run, args.output, tuple(args.sizes), args.overlap, args.iou, models)
+
+
+def clone_test_command(args):
+    from .diagnostics import clone_run
+    _device_check(args.device)
+    return clone_run(args.manifest, args.checkpoint, args.output, tuple(args.copies), args.budget, args.unit_mass,
+                     solver_config(args), args.device, args.role)
+
+
+def register_run_command(args):
+    from .mechanisms import register_run
+    return register_run(args.manifest, args.predictions, args.output)
+
+
+def make_tables_command(args):
+    from .tables import make_tables
+    return make_tables(args.runs, args.output, args.specification, args.workers, args.only)
+
+
 def make_parser():
     parser = argparse.ArgumentParser(description="DIAL-Det object detection: COCO, CrowdHuman and CityPersons")
     parser.add_argument("--version", action="version", version=__version__)
@@ -851,6 +920,8 @@ def make_parser():
         annotations.add_argument("--coco-annotations", help="Native COCO JSON for official COCOeval AP")
         annotations.add_argument("--crowdhuman-annotations", help="Native CrowdHuman ODGT for the requested population")
         p.add_argument("--crowdhuman-evaluator", help="Official CrowdDetection checkout containing APMRToolkits")
+        p.add_argument("--in-process", action="store_true",
+                       help="Development metric from dialdet.evaluation_core: COCO AP, CrowdHuman AP50, CityPersons MR-2")
 
     for name in ("self-test", "smoke"):
         p = commands.add_parser(name)
@@ -877,6 +948,9 @@ def make_parser():
     common(p, manifest=True, device=True)
     solver(p)
     p.add_argument("--checkpoint", required=True)
+    p.add_argument("--unit-mass", action="store_true", help="Coverage weights mu = 1 (removal N)")
+    p.add_argument("--precision", choices=("fp32", "fp16"), default="fp32", help="Evidence precision on CUDA")
+    p.add_argument("--warmup", type=int, default=0, help="Untimed evidence passes before the timed run")
     p.add_argument("--quality-mode", choices=("auto", "coco", "iou50"), default="auto")
     p.add_argument("--budgets", type=int, nargs="+", default=[10, 25, 50, 100, 200])
     p.add_argument("--role", choices=("audit", "calibration", "dev", "pool"), default="audit")
@@ -952,7 +1026,7 @@ def make_parser():
             p.add_argument("--coordinate-origin", type=int, choices=(0, 1), default=0,
                            help="0 preserves official annotation coordinates; 1 explicitly subtracts one from x/y")
             p.add_argument("--citypersons-subset", choices=("all", "reasonable"), default="all",
-                           help="Annotation target filter; the official CityPersons MR evaluator remains external")
+                           help="Annotation target filter; CityPersons MR-2 of the tables uses the reasonable setup")
         p.add_argument("--num-classes", type=int, default=91 if name == "export-coco" else 2,
                        help="Frozen detector label-table size including background")
         p.add_argument("--max-images", type=int)
@@ -1055,6 +1129,50 @@ def make_parser():
     p.add_argument("--generated", required=True)
     p.add_argument("--reference", required=True)
     p.add_argument("--allow-partial", action="store_true")
+    p = commands.add_parser("tune-solver", help="Choose solver weights on development evidence by the in-process metric")
+    common(p, manifest=True, device=True)
+    solver(p)
+    p.add_argument("--checkpoint", required=True)
+    p.add_argument("--retune", required=True, help="JSON object or file: parameter -> list of values")
+    p.add_argument("--fixed", help="JSON object of solver values held fixed, e.g. {\"eta\": 0.0}")
+    p.add_argument("--budget", type=int, default=100)
+    p.add_argument("--unit-mass", action="store_true")
+    p.add_argument("--search", choices=("dialdet", "greedy"), default="dialdet")
+    p = commands.add_parser("diagnose", help="Per-image certificate, workload, identity, budget and oracle records")
+    p.add_argument("--run", required=True, help="RUN.json written by register-run, or its directory")
+    p.add_argument("--output", required=True)
+    p.add_argument("--budget", type=int, default=100)
+    p.add_argument("--exact", action="store_true", help="Solve (D.1) exactly for every image that is not a rounded optimum")
+    p.add_argument("--oracles", action="store_true", help="Decode the oracle sequence")
+    p.add_argument("--corruption", type=float, nargs="+", help="Shares of corrupted links")
+    p.add_argument("--iou", type=float, default=.5)
+    p.add_argument("--time-limit", type=float, default=120.)
+    p.add_argument("--limit", type=int)
+    p = commands.add_parser("dense-groups", help="Decode cliques of overlapping persons with K = b")
+    p.add_argument("--run", required=True, help="RUN.json of an inference with every decoder")
+    p.add_argument("--output", required=True)
+    p.add_argument("--sizes", type=int, nargs="+", default=[2, 3, 4, 5, 6])
+    p.add_argument("--overlap", type=float, default=.3)
+    p.add_argument("--iou", type=float, default=.5)
+    p.add_argument("--decoder-models", help="Directory written by fit-decoders")
+    p = commands.add_parser("clone-test", help="Duplicate one identity b - 1 times, re-encode and decode")
+    common(p, manifest=True, device=True)
+    solver(p)
+    p.add_argument("--checkpoint", required=True)
+    p.add_argument("--copies", type=int, nargs="+", default=[1, 2, 4, 8])
+    p.add_argument("--budget", type=int, default=100)
+    p.add_argument("--unit-mass", action="store_true")
+    p.add_argument("--role", default="audit")
+    p = commands.add_parser("register-run", help="Record the manifest and predictions of one run for the tables")
+    p.add_argument("--manifest", required=True)
+    p.add_argument("--predictions", required=True, help="Directory holding predictions.jsonl")
+    p.add_argument("--output", required=True, help="Directory that receives RUN.json")
+    p = commands.add_parser("make-tables", help="Every table of the paper and appendices from the recorded runs")
+    p.add_argument("--runs", required=True, help="Root of the run layout of configs/tables.json")
+    p.add_argument("--output", required=True)
+    p.add_argument("--specification", help="Default configs/tables.json")
+    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--only", nargs="+", help="Setting keys to compute")
     p = commands.add_parser("score-family", help="Measure development utility for the registered 24-policy family")
     common(p, manifest=True, device=True)
     p.add_argument("--checkpoint", required=True)
@@ -1086,7 +1204,10 @@ def main(argv=None):
                     "tune-decoders": tune_decoders_command, "decoder-report": decoder_report_command,
                     "make-roles": make_roles_command, "apply-roles": apply_roles_command,
                     "verify-roles": verify_roles_command, "export-candidates": export_candidates_command,
-                    "native-report": native_report_command, "train-detector": train_detector_command}
+                    "native-report": native_report_command, "train-detector": train_detector_command,
+                    "tune-solver": tune_solver_command, "diagnose": diagnose_command,
+                    "dense-groups": dense_groups_command, "clone-test": clone_test_command,
+                    "register-run": register_run_command, "make-tables": make_tables_command}
         if args.command in handlers:
             result = handlers[args.command](args)
         elif args.command == "export-coco":

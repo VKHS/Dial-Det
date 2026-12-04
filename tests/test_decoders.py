@@ -278,7 +278,7 @@ def evidence_module(train_ids, dev_ids):
         return None, {"model_config": {"hidden_dim": 160, "overlap_threshold": .25}, "temperature": 1., "p": 2.,
                       "quality_mode": "iou50", "train_image_ids": train_ids, "dev_image_ids": dev_ids}
 
-    def predict_record(record, model, temperature=1., p=2., quality_mode="iou50", device="cpu"):
+    def predict_record(record, model, temperature=1., p=2., quality_mode="iou50", device="cpu", timings=None, precision="fp32"):
         q, r = analytic_evidence(record)
         n = len(q)
         return {"q": q, "r": r, "d": (r ** p).sum(axis=0), "quality_probs": np.tile(q[:, None], (1, 10)),

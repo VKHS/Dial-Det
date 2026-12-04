@@ -206,7 +206,7 @@ PY
     case "$dataset" in
       coco) args=(--detector "$name" --images "$COCO_IMAGES" --annotations "$COCO_VAL_ANNOTATIONS") ;;
       crowdhuman) args=(--detector "$name" --images "$CROWDHUMAN_IMAGES" --annotations "$CROWDHUMAN_VAL_ODGT") ;;
-      citypersons) args=(--detector "$name" --images "$CITYPERSONS_IMAGES" --annotations "$CITYPERSONS_VAL_MAT") ;;
+      citypersons) args=(--detector "$name" --images "$CITYPERSONS_IMAGES" --annotations "$CITYPERSONS_VAL_MAT" --citypersons-subset reasonable) ;;
     esac
     if [ -n "$checkpoint" ]; then
       args+=(--checkpoint "$checkpoint")

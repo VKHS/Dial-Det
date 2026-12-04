@@ -220,11 +220,63 @@ def check_paper_examples():
 # ----------------------------------------------------------------------------
 # Drawing helpers
 # ----------------------------------------------------------------------------
+MEASURED = False
+SELECTED_POLICY = (.08, 1.25)
+FEASIBLE = 17
+REGRESSION = None
+
+
+def claim(paper_text, measured_text):
+    return measured_text if MEASURED else paper_text
+
+
+def measured_settings_note():
+    positive = all(r[7] > 0 and r[10] > 0 for r in PAPER_TABLE1)
+    larger = all(r[10] > r[7] for r in PAPER_TABLE1)
+    parts = ["◦ one-to-one detector."]
+    parts.append("Every point estimate is positive." if positive else
+                 f"{sum(r[7] > 0 and r[10] > 0 for r in PAPER_TABLE1)} of {len(PAPER_TABLE1)} settings have both estimates positive.")
+    parts.append("Each $K$ = 10 gain exceeds the $K$ = 100 gain of its setting." if larger else
+                 f"The $K$ = 10 gain exceeds the $K$ = 100 gain in {sum(r[10] > r[7] for r in PAPER_TABLE1)} of {len(PAPER_TABLE1)} settings.")
+    return " ".join(parts)
+
+
+def measured_regression_note():
+    if not REGRESSION:
+        return "open marker: one-to-one detector"
+    low, high = REGRESSION["interval"]
+    text_ = (f"open marker: one-to-one detector\n\nrecovered rate $r_L - r_S$ on $r_N$:\nslope {fmt(REGRESSION['slope'])} "
+             f"[{fmt(low)}, {fmt(high)}], $r$ = {fmt(REGRESSION['pearson_r'])}")
+    leave = REGRESSION.get("leave_out")
+    if leave:
+        text_ += f";\nfocal rate predicted at {fmt(leave['predicted'])}, observed {fmt(leave['observed'])}"
+    return text_
+
+
+def _extend_limits(fig):
+    for ax in fig.axes:
+        if not ax.axison:
+            continue
+        ax.relim(visible_only=True)
+        box = ax.dataLim
+        if not np.isfinite([box.x0, box.x1, box.y0, box.y1]).all():
+            continue
+        for get, set_, low, high, scale in ((ax.get_xlim, ax.set_xlim, box.x0, box.x1, ax.get_xscale()),
+                                             (ax.get_ylim, ax.set_ylim, box.y0, box.y1, ax.get_yscale())):
+            first, last = get()
+            if first > last or (scale == "log" and low <= 0):
+                continue
+            pad = .04 * max(high - low, 1e-9)
+            set_(min(first, low - pad if low < first else first), max(last, high + pad if high > last else last))
+
+
 def save(fig, name):
+    if MEASURED:
+        _extend_limits(fig)
     path = OUT / f"{name}.png"
     fig.savefig(path, dpi=200, bbox_inches="tight", pad_inches=0.06)
     plt.close(fig)
-    print(f"[FIG] {path.relative_to(ROOT)}")
+    print(f"[FIG] {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
 
 
 def canvas(width, height, xmax, ymax):
@@ -1274,7 +1326,7 @@ def fig12_risk():
     lams = [1, 1.25, 1.5, 2]
     for a, rho in enumerate(rhos):
         for b_, lam in enumerate(lams):
-            deployed = (rho, lam) == (.08, 1.25)
+            deployed = (rho, lam) == SELECTED_POLICY
             ax.add_patch(Rectangle((b_ + 0.06, a + 0.06), 0.88, 0.88, fc=TEAL if deployed else GREY_L,
                                    ec=TEAL if deployed else AXIS, lw=1.0))
 
@@ -1288,13 +1340,14 @@ def fig12_risk():
     ax.grid(False)
     for spine in ax.spines.values():
         spine.set_visible(False)
-    steps = ["1  run the complete policy, fallback\n    included, on 2,000 calibration images",
+    steps = [f"1  run the complete policy, fallback\n    included, on {PAPER_F1[0][1]:,} calibration images",
              "2  bound mean waste and shortfall by\n    Eq. 9 with $J$ = 48, $\\alpha$ = .05",
-             "3  17 configurations meet (.05, .10);\n    keep the development-AP maximizer"]
+             f"3  {FEASIBLE} configurations meet (.05, .10);\n    keep the development-AP maximizer"]
     for step, top in zip(steps, (5.75, 4.05, 2.35)):
         ax.text(4.5, top, step, fontsize=7.9, color=INK, va="top", linespacing=1.35)
     ax.add_patch(Rectangle((4.55, 0.32), 0.32, 0.32, fc=TEAL, ec="none"))
-    ax.text(5.0, 0.48, "deployed $(\\rho,\\lambda)$ = (.08, 1.25)", fontsize=7.9, color=INK, va="center")
+    ax.text(5.0, 0.48, f"deployed $(\\rho,\\lambda)$ = ({fmt(SELECTED_POLICY[0])}, {SELECTED_POLICY[1]:g})", fontsize=7.9,
+            color=INK, va="center")
     ax = fig.add_subplot(grid[1])
     h = math.log(2 * 48 / .05)
     labels = [row[0] for row in PAPER_F1]
@@ -1323,17 +1376,18 @@ def fig12_risk():
             transform=ax.transAxes, fontsize=7.4, color=INK2, va="top")
     ax = fig.add_subplot(grid[2])
     n = np.linspace(200, 6000, 400)
-    for var, color, name in ((.0042, AMBER, "$s^2$ = .0042 (waste)"), (.0115, VIOLET, "$s^2$ = .0115 (HP shortfall)")):
+    for var, color, name in ((PAPER_F1[0][3], AMBER, f"$s^2$ = {fmt(PAPER_F1[0][3], 4)} (waste)"),
+                             (PAPER_F1[2][3], VIOLET, f"$s^2$ = {fmt(PAPER_F1[2][3], 4)} (HP shortfall)")):
         ax.plot(n, np.sqrt(2 * var * h / n) + 7 * h / (3 * (n - 1)), color=color, lw=2, label=name)
     ax.plot(n, 7 * h / (3 * (n - 1)), color=GREY, lw=1.2, ls=(0, (3, 2)), label="range term alone")
-    for marker_n, label in ((400, "HP, $n$ = 400"), (2000, "all, $n$ = 2,000")):
+    for marker_n, label in ((PAPER_F1[2][1], f"HP, $n$ = {PAPER_F1[2][1]:,}"), (PAPER_F1[0][1], f"all, $n$ = {PAPER_F1[0][1]:,}")):
         ax.axvline(marker_n, color=AXIS, lw=1.0)
         ax.text(marker_n + 80, .118, label, fontsize=7.6, color=INK2, rotation=90, va="top")
     ax.set_xlim(200, 6000)
     ax.set_ylim(0, .12)
     ax.set_xlabel("calibration images $n$")
     ax.set_ylabel("bound overhead $U-\\bar R$")
-    ax.set_title("(c)  Why HP is monitored", loc="left")
+    ax.set_title(claim("(c)  Why HP is monitored", "(c)  Bound overhead against $n$"), loc="left")
     ax.legend(loc="upper right", fontsize=7.6)
     ax.grid(True, axis="both")
     save(fig, "fig12_risk_control")
@@ -1412,14 +1466,18 @@ def fig14_settings():
     ax.set_xlim(-0.55, 2.25)
     ax.set_ylim(min(y) - 0.8, 0.2)
     ax.set_xlabel("gain of DIAL-Det S over the tuned local rule L")
-    ax.set_title("(a)  Sixteen settings on frozen candidates (Table 1)", loc="left")
+    ax.set_title(claim("(a)  Sixteen settings on frozen candidates (Table 1)",
+                       f"(a)  {len(PAPER_TABLE1)} settings on frozen candidates (Table 1)"), loc="left")
     handles = [Line2D([], [], color=TEAL, marker="o", ms=7, mfc=TEAL, lw=2, label="$K$ = 100 with 95% paired interval; survives Holm"),
                Line2D([], [], color=TEAL, marker="o", ms=7, mfc="white", lw=2, label="$K$ = 100, not significant after Holm"),
-               Line2D([], [], color=AMBER, marker="D", ms=6, ls="none", label="$K$ = 10, all sixteen survive Holm")]
+               Line2D([], [], color=AMBER, marker="D", ms=6, ls="none",
+                      label=claim("$K$ = 10, all sixteen survive Holm",
+                                  f"$K$ = 10, {sum(r[11] for r in PAPER_TABLE1)} of {len(PAPER_TABLE1)} survive Holm"))]
     ax.legend(handles=handles, loc="upper right", fontsize=7.8)
     soft_axes(ax, "x")
-    ax.text(0.0, -0.075, "◦ one-to-one detector. Every point estimate is positive, and each $K$ = 10 gain exceeds the "
-            "$K$ = 100 gain of its setting.", transform=ax.transAxes, fontsize=7.6, color=INK2, va="top")
+    ax.text(0.0, -0.075, claim("◦ one-to-one detector. Every point estimate is positive, and each $K$ = 10 gain exceeds the "
+                               "$K$ = 100 gain of its setting.", measured_settings_note()),
+            transform=ax.transAxes, fontsize=7.6, color=INK2, va="top")
     ax = fig.add_subplot(grid[1])
     markers = {"COCO": ("o", TEAL), "CrowdHuman": ("s", AMBER), "CityPersons": ("^", VIOLET)}
     for dataset, (marker, color) in markers.items():
@@ -1438,10 +1496,11 @@ def fig14_settings():
     ax.set_ylim(0, 1.6)
     ax.set_xlabel("native allocation shortfall $r_N=(Q-C)/Q$ (%)")
     ax.set_ylabel("$\\Delta_{100}$ in the dataset metric")
-    ax.set_title("(b)  More left to allocate, larger gain", loc="left")
+    ax.set_title(claim("(b)  More left to allocate, larger gain", "(b)  Gain against the native shortfall"), loc="left")
     ax.legend(loc="upper left", fontsize=8)
-    ax.text(0.98, 0.04, "open marker: one-to-one detector\n\nPaper, Fig. 3d: recovered matches grow\nlinearly with $r_N$: slope .15 "
+    ax.text(0.98, 0.04, claim("open marker: one-to-one detector\n\nPaper, Fig. 3d: recovered matches grow\nlinearly with $r_N$: slope .15 "
             "[.13, .16], $r$ = .97;\nfrom the other fifteen settings the focal\nrate is predicted at .85, observed .87",
+            measured_regression_note()),
             transform=ax.transAxes, fontsize=7.4, color=INK2, ha="right", va="bottom", linespacing=1.3)
     ax.grid(True, axis="both")
     save(fig, "fig14_results_settings")
@@ -1474,7 +1533,8 @@ def fig15_decoders():
         ax.set_title(title, loc="left", fontsize=9.5)
         soft_axes(ax, "x")
         best = [rows[k][index] for k in order if rows[k][1] == "DIAL-Det S"][0]
-        ax.text(best, len(order) - 0.35, f"{best:.{digits}f}", fontsize=8.2, color=INK, ha="center", weight="semibold")
+        if best is not None:
+            ax.text(best, len(order) - 0.35, f"{best:.{digits}f}", fontsize=8.2, color=INK, ha="center", weight="semibold")
     axes[0].set_yticks(ypos, names)
     for tick in axes[0].get_yticklabels():
         if tick.get_text() == "DIAL-Det S":
@@ -1483,7 +1543,7 @@ def fig15_decoders():
     handles = [Patch(color=GREY, label="native scores"), Patch(color=VIOLET, label="method's own evidence"),
                Patch(color=AMBER, label="our $(q,r)$; * adaptation"), Patch(color=TEAL, label="DIAL-Det S")]
     fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=8.2, bbox_to_anchor=(0.5, -0.05))
-    fig.suptitle("Eleven decoders re-run on the same frozen candidates, $K$ = 100 (Table 2): CrowdHuman focal "
+    fig.suptitle(claim("Eleven decoders", f"{len(PAPER_TABLE2) - 1} decoders") + " re-run on the same frozen candidates, $K$ = 100 (Table 2): CrowdHuman focal "
                  "R50-FPN with frozen native scores, and COCO Faster R-CNN", x=0.01, ha="left", fontsize=10.5,
                  fontweight="semibold", y=1.02)
     save(fig, "fig15_results_decoders")
@@ -1518,7 +1578,7 @@ def fig16_budgets():
     ax.set_xlabel("budget $K$")
     ax.set_ylabel("gain of S over L")
     ax.set_ylim(0, 2.4)
-    ax.set_title("(b)  The gain rises as slots tighten", loc="left")
+    ax.set_title(claim("(b)  The gain rises as slots tighten", "(b)  Gain of S over L by budget"), loc="left")
     ax.legend(loc="upper right", fontsize=7.8)
     soft_axes(ax, "y")
     ax = fig.add_subplot(grid[2])
@@ -1530,7 +1590,7 @@ def fig16_budgets():
     ax.set_xlabel("budget $K$")
     ax.set_ylabel("share, %")
     ax.set_ylim(0, 95)
-    ax.set_title("(c)  The regime switches with $K$", loc="left")
+    ax.set_title(claim("(c)  The regime switches with $K$", "(c)  Shares by budget"), loc="left")
     ax.legend(loc="upper right", fontsize=7.8)
     soft_axes(ax, "y")
     save(fig, "fig16_results_budgets")
@@ -1566,7 +1626,7 @@ def fig17_mechanisms():
     ax.set_xticks(np.arange(len(vals)), names, fontsize=7.6)
     ax.set_ylabel("allocation shortfall $Q-C$, thousands")
     ax.set_ylim(0, 2.0)
-    ax.set_title("(b)  Oracle evidence: the residual is evidence", loc="left")
+    ax.set_title(claim("(b)  Oracle evidence: the residual is evidence", "(b)  Oracle sequence"), loc="left")
     soft_axes(ax, "y")
     ax = fig.add_subplot(grid[2])
     pairs = [("fragmentation", "no_rescue", "fragmentation", "rescue branch", "%"),
@@ -1579,7 +1639,7 @@ def fig17_mechanisms():
         full, removed = PAPER_F4["full"][key], PAPER_F4[removal][key]
         if key == "mass_robust":
             full, removed = round(100 - full, 1), round(100 - removed, 1)
-        ratio = removed / full
+        ratio = removed / full if full else (1. if removed == full else 7.)
         ax.barh(y_, ratio, height=0.42, color=RED)
         digits = 2 if key == "logmass_p90" else 1
         ax.text(ratio + 0.06, y_, f"{fmt(removed, digits)}{unit} without the {removed_label}, {fmt(full, digits)}{unit} with it",
@@ -1588,7 +1648,7 @@ def fig17_mechanisms():
     ax.set_yticks(ypos, [p[0] for p in pairs], fontsize=8)
     ax.set_xlim(0, 7.2)
     ax.set_xlabel("failure rate without the component ÷ full model")
-    ax.set_title("(c)  Each component fixes its own failure", loc="left")
+    ax.set_title(claim("(c)  Each component fixes its own failure", "(c)  Failure rates without each component"), loc="left")
     soft_axes(ax, "x")
     save(fig, "fig17_results_mechanisms")
 
@@ -2185,10 +2245,117 @@ FIGURES = {
 }
 
 
+RESULT_FIGURES = ("fig12", "fig14", "fig15", "fig16", "fig17", "fig18")
+
+
+def _value(value, default=None):
+    return default if value is None else value
+
+
+def apply_values(path):
+    global MEASURED, SELECTED_POLICY, FEASIBLE, REGRESSION, PAPER_TABLE1, PAPER_TABLE2, PAPER_F5, PAPER_F1
+    global PAPER_F2_STATUS, PAPER_F2_OTHER
+    global PAPER_F3_STAGES, PAPER_F3_TOTAL, PAPER_F4, PAPER_FACTORIAL, PAPER_ORACLE, PAPER_CLONE_B8, PAPER_P90_LOGMASS
+    import json
+    values = json.loads(Path(path).read_text())
+    MEASURED = True
+    REGRESSION = values.get("regression")
+    names = {"coco": "COCO", "crowdhuman": "CrowdHuman", "citypersons": "CityPersons"}
+    rows = []
+    for row in values["table1"]["rows"]:
+        top, low = row["budgets"].get("100", {}), row["budgets"].get("10", {})
+        rows.append((names.get(row["dataset"], row["dataset"]), row["label"], row["one_to_one"], _value(row.get("r_N"), 0.),
+                     _value(row.get("native"), 0.), top.get("L", 0.), top.get("S", 0.), top.get("delta", 0.),
+                     _value(top.get("half_width"), 0.), bool(top.get("survives_holm")), low.get("delta", 0.),
+                     bool(low.get("survives_holm"))))
+    PAPER_TABLE1 = rows
+    table2 = values.get("table2")
+    if table2:
+        from dialdet.tables import load_specification
+        spec = load_specification()
+        PAPER_TABLE2 = [(info["group"], info["label"], table2["rows"][m].get("AP50"), table2["rows"][m].get("own"),
+                         table2["rows"][m].get("MR-2"), table2["rows"][m].get("JI"), table2["rows"][m].get("ms"),
+                         table2["rows"][m].get("COCO v8n"), table2["rows"][m].get("COCO FR"))
+                        for m, info in spec["table2"]["methods"].items() if m in table2["rows"]]
+    diagnostics = values.get("diagnostics") or {}
+    budgets = diagnostics.get("budgets") or {}
+    settings = {row["key"]: row for row in values["settings"]}
+    if budgets:
+        ks = sorted(int(k) for k in budgets)
+        focal, hp = settings.get("crowdhuman_r50_fpn_focal"), settings.get("coco_faster_rcnn_hp")
+        PAPER_F5 = {"K": ks, **{key: [_value(budgets[str(k)][key], 0.) for k in ks]
+                                for key in ("binding", "full", "admissions", "replacements", "replacement_share", "refill")},
+                    "gain_crowdhuman_ap50": [focal["budgets"][str(k)]["delta"] if focal else 0. for k in ks],
+                    "gain_coco_hp_ap": [hp["budgets"][str(k)]["delta"] if hp else 0. for k in ks]}
+    risk = values.get("risk")
+    if risk and risk.get("selected"):
+        SELECTED_POLICY = (risk["selected"]["rho"], risk["selected"]["lam"])
+        FEASIBLE = risk.get("n_feasible")
+        audit = risk.get("audit", {})
+        PAPER_F1 = [(label, risk[key]["n"], risk[key]["mean"], risk[key]["sample_variance"], risk[key]["upper"], target,
+                     _value(audit.get(audit_key), 0.))
+                    for label, key, target, audit_key in (("Waste, all", "waste", risk["targets"]["waste"], "waste"),
+                                                          ("Shortfall, all", "shortfall", risk["targets"]["shortfall"], "shortfall"),
+                                                          ("Shortfall, HP", "shortfall_hp", None, "shortfall_hp"))]
+    certificates = diagnostics.get("certificates")
+    if certificates:
+        status = certificates["status"]
+        PAPER_F2_STATUS = [(name, _value(status[key], 0.), f"{fmt(_value(status[key], 0.), 2)}%")
+                           for name, key in (("rounded optimum", "rounded_optimum"), ("certified within gate", "certified"),
+                                             ("uncertified, S returned", "uncertified"), ("fallback to L", "fallback"))]
+        PAPER_F2_OTHER = {"exact_optimum_offline": round(_value(certificates["exact_optimum"], 0.), 1),
+                          "miss_bound_nonvacuous": round(_value(certificates["miss_bound_nonvacuous"], 0.), 1),
+                          "miss_bound_mean": certificates["miss_bound_mean"], "realized_misses_mean": certificates["realized_misses_mean"],
+                          "uncertified_optimal": certificates["uncertified_optimal"]}
+    work = diagnostics.get("workload")
+    if work and work.get("stages_ms"):
+        PAPER_F3_STAGES = [(name, work["stages_ms"].get(name, 0.)) for name in ("support", "encoder", "transfer", "allocation", "checking")]
+        PAPER_F3_TOTAL = {"mean": work["total_ms"]["mean"], "p99": work["total_ms"]["p99"], "max": work["total_ms"]["max"],
+                          "above_8ms": round(_value(work["above_soft_target"], 0.), 1),
+                          "enumerated_candidates": round(_value(work["enumerated_candidates"], 0.)),
+                          "enumerated_components": round(_value(work["enumerated_components"], 0.), 1)}
+    identity = diagnostics.get("identity") or {}
+    if identity:
+        keys = ("pair_recall", "fragmentation", "bridging", "merges", "splits", "mass_robust")
+        PAPER_F4 = {variant: {**{key: _value(identity[variant][key], 0.) for key in keys},
+                              "logmass_p50": identity[variant]["log_mass_p50"], "logmass_p90": identity[variant]["log_mass_p90"]}
+                    for variant in identity}
+        if "full" in identity and "no_mass_loss" in identity:
+            PAPER_P90_LOGMASS = {"with": identity["full"]["log_mass_p90"], "without": identity["no_mass_loss"]["log_mass_p90"]}
+    mechanisms = values.get("mechanisms") or {}
+    contrasts = {c["name"]: c for c in mechanisms.get("contrasts", [])}
+    labels = (("objective", "full objective F\nover quadratic Q"), ("search", "Algorithm 1 search\nover greedy"),
+              ("mass_loss", "mass loss,\nunder F"), ("mass_loss_quadratic", "mass loss,\nunder Q"), ("interaction", "interaction"))
+    if all(name in contrasts for name, _ in labels):
+        PAPER_FACTORIAL = [(label, contrasts[name]["estimate"], contrasts[name]["half_width"]) for name, label in labels]
+    oracle = diagnostics.get("oracle") or {}
+    if oracle:
+        names = (("learned", "learned\nevidence"), ("quality", "oracle\nquality"), ("identity_support", "identity oracle\nin support"),
+                 ("identity", "identity\noracle"), ("both", "both\noracles"), ("both_exact", "both +\nexact search"))
+        misses = diagnostics.get("oracle_misses") or {}
+        PAPER_ORACLE = [(label, misses[name] / 1000.) for name, label in names if misses.get(name) is not None]
+    clone = values.get("clone") or {}
+    if clone:
+        PAPER_CLONE_B8 = [(entry["label"], entry["differences"].get("8", 0.)) for entry in clone.values()]
+
+
 def main(argv):
-    check_paper_values()
+    global OUT
+    import argparse
+    parser = argparse.ArgumentParser(description="Regenerate the DIAL-Det figures")
+    parser.add_argument("names", nargs="*")
+    parser.add_argument("--values", help="tables.json written by make-tables; result figures use the measured values")
+    parser.add_argument("--output", help="Folder for the regenerated figures")
+    args = parser.parse_args(argv)
+    if args.output:
+        OUT = Path(args.output).resolve()
+        OUT.mkdir(parents=True, exist_ok=True)
+    if args.values:
+        apply_values(args.values)
+    else:
+        check_paper_values()
     check_paper_examples()
-    names = argv or list(FIGURES)
+    names = args.names or (list(RESULT_FIGURES) if args.values else list(FIGURES))
     for name in names:
         FIGURES[name]()
 

@@ -205,7 +205,8 @@ DIAL_CROWDHUMAN_EVALUATOR optionally selects the official CrowdDetection source
 checkout (repository root, evaluate/, or APMRToolkits/ are accepted). With it,
 the runner invokes the upstream AP50/MR evaluator. Without it, it writes native
 CrowdHuman prediction files and matching audits. It does not relabel COCO AP
-as CrowdHuman AP. JI is not supplied by this evaluator adapter.
+as CrowdHuman AP. JI, and every metric of the tables, comes from
+dialdet.evaluation_core through make-tables (tables/README.md).
 
   DIAL_ENV_FILE=/absolute/path/crowdhuman.env \
     DIAL_MANIFEST=/absolute/path/crowdhuman_roles.json \

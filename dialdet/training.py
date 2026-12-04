@@ -6,6 +6,8 @@ rejected for evidence fitting and temperature selection.
 """
 from __future__ import annotations
 
+import time
+
 from dataclasses import asdict
 import hashlib
 import json
@@ -72,14 +74,33 @@ def _split_description(records: Sequence[CandidateRecord], role: str) -> dict[st
 @torch.no_grad()
 def predict_record(record: CandidateRecord, model: EvidenceModel, temperature: float = 1.0,
                    p: float = 2.0, quality_mode: str = "coco",
-                   device: str | torch.device | None = None) -> dict[str, np.ndarray]:
+                   device: str | torch.device | None = None, timings: dict | None = None,
+                   precision: str = "fp32") -> dict[str, np.ndarray]:
     """Compute frozen evidence once; reuse it for every allocation budget."""
     model.eval()
     if device is None:
         device = next(model.parameters()).device
-    output = model(**_tensors(record, device), temperature=temperature, p=p, quality_mode=quality_mode)
+    device = torch.device(device)
+    clock = None
+    if timings is not None:
+        marks = [time.perf_counter()]
+
+        def clock(name):
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            now = time.perf_counter()
+            timings[name] = now - marks[-1]
+            marks.append(now)
+    half = precision == "fp16" and device.type == "cuda"
+    with torch.no_grad(), torch.autocast(device_type=device.type, dtype=torch.float16, enabled=half):
+        output = model(**_tensors(record, device), temperature=temperature, p=p, quality_mode=quality_mode,
+                       clock=clock)
     names = ("q", "r", "d", "quality_probs", "support", "overlap", "rescue")
-    return {name: output[name].detach().cpu().numpy() for name in names}
+    result = {name: output[name].detach().float().cpu().numpy() if output[name].is_floating_point()
+              else output[name].detach().cpu().numpy() for name in names}
+    if clock is not None:
+        clock("transfer")
+    return result
 
 
 def load_evidence_checkpoint(path: str | Path, device: str = "cpu") -> tuple[EvidenceModel, dict[str, Any]]:
