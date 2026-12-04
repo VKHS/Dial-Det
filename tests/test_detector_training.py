@@ -16,7 +16,8 @@ class TrainingConfigurationTest(unittest.TestCase):
         self.assertEqual(settings["num_classes"], 2)
         self.assertEqual(sorted(settings["detectors"]), ["8k", "deployed", "fold_0", "fold_1", "fold_2", "fold_3"])
         config = detector_config(settings, "population")
-        self.assertEqual((config["min_size"], config["max_size"], config["anchor_aspect_ratios"]), (800, 1400, [1., 2., 3.]))
+        self.assertEqual((config["min_size"], config["max_size"], config["anchor_aspect_ratios"]), (800, 1333, [.5, 1., 2.]))
+        self.assertEqual(config["anchor_sizes"], [[32], [64], [128], [256], [512]])
 
     def test_rejections(self):
         settings = load_training_config()

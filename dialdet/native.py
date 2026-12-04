@@ -143,20 +143,48 @@ def native_report(manifest, output, role="pool", budgets=(100, 10), export=None,
         name, value = _measured(entry)
         metrics[str(budget)] = {"matching": {key: entry[key] for key in
                                              ("n_images", "attainable_under_budget", "matched", "pooled_shortfall")},
+                                "shortfall_percent": 100 * entry["pooled_shortfall"],
+                                "shortfall_people": int(entry["attainable_under_budget"] - entry["matched"]),
                                 **({"metric": name, "value": value} if name else {})}
+    counts = np.array([len(record.ids) for record in records], dtype=np.float64)
+    candidates = {"mean": float(counts.mean()), "p99": float(np.percentile(counts, 99)), "max": int(counts.max())}
     report = {"schema": REPORT_SCHEMA, "export": export, "manifest": str(Path(manifest).resolve()),
               "manifest_sha256": sha256_file(manifest), "role": role, "stratum": stratum,
               "images": len(records), "budgets": budgets, "native_decoders": list(decoders.values()),
-              "predictions_sha256": sha256_file(predictions), "metrics": metrics}
+              "predictions_sha256": sha256_file(predictions), "metrics": metrics, "candidates": candidates}
     if export is not None:
         rows_for_export = [row for row in detectors["settings"]
                            if row["export"] == export and row.get("stratum") == stratum]
         if rows_for_export:
-            setting = rows_for_export[0]
-            report["reference"] = {"setting": setting["setting"], "metric": setting["metric"],
-                                   "value": setting["native_reference"], "source": "Table 1, column Native, K = 100"}
-            measured = metrics.get("100", {})
-            if measured.get("value") is not None and measured.get("metric") == setting["metric"]:
-                report["difference"] = round(measured["value"] - setting["native_reference"], 4)
+            report.update(_checks(rows_for_export[0], metrics.get("100", {}), candidates))
     atomic_json(output / "NATIVE_REPORT.json", report)
     return {**report, "is_synthetic": evaluation.get("is_synthetic")}
+
+
+def _compared(measured, reference, source):
+    return {"measured": round(float(measured), 4), "reference": reference, "difference": round(float(measured) - reference, 4),
+            "source": source}
+
+
+def _checks(setting, measured, candidates):
+    checks = {}
+    if measured.get("value") is not None and measured.get("metric") == setting["metric"]:
+        checks["native"] = _compared(measured["value"], setting["native_reference"], "Table 1, column Native, K = 100")
+    if "shortfall_percent" in measured:
+        checks["native_shortfall_percent"] = _compared(measured["shortfall_percent"],
+                                                       setting["native_shortfall_reference"],
+                                                       "Table 1, column r_N, K = 100")
+    if "shortfall_people" in measured and "shortfall_people_reference" in setting:
+        reference = setting["shortfall_people_reference"]
+        checks["native_shortfall_people"] = _compared(measured["shortfall_people"], reference["value"],
+                                                      reference["source"])
+    if "candidate_reference" in setting:
+        reference = setting["candidate_reference"]
+        checks["candidates_mean"] = _compared(candidates["mean"], reference["mean"], reference["source"])
+        checks["candidates_p99"] = _compared(candidates["p99"], reference["p99"], reference["source"])
+    result = {"reference": {"setting": setting["setting"], "metric": setting["metric"],
+                            "value": setting["native_reference"], "source": "Table 1, column Native, K = 100"},
+              "checks": checks}
+    if "native" in checks:
+        result["difference"] = checks["native"]["difference"]
+    return result

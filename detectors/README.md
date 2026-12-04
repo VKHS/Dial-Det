@@ -20,26 +20,26 @@ The score boundary is the export's floor, or the lowest exported score when the 
 
 ## The sixteen settings
 
-| Setting | Preset | Framework | Candidates | Feature | Native decoder | Table 1 Native |
-|---|---|---|---|---|---|---:|
-| COCO YOLOv8n | `coco_yolov8n` | Ultralytics, one-to-many head | anchor–class pairs above .001 before NMS | RoIAlign mean on the anchor's level | NMS, IoU .7, 300 | 37.25 |
-| COCO YOLOv12-L | `coco_yolov12l` | Ultralytics, one-to-many head | anchor–class pairs above .001 before NMS | RoIAlign mean on the anchor's level | NMS, IoU .7, 300 | 53.61 |
-| COCO YOLO26s O2M | `coco_yolo26s_o2m` | Ultralytics, one-to-many head | anchor–class pairs above .001 before NMS | RoIAlign mean on the anchor's level | NMS, IoU .7, 300 | 48.42 |
-| COCO Faster R-CNN | `coco_faster_rcnn` | torchvision or mmdetection 3.x | proposal–class pairs above the RoI head's floor before the final NMS | RoIAlign mean of the proposal | class-wise NMS of the RoI head | 40.05 |
-| COCO Faster R-CNN, HP | `coco_faster_rcnn`, `--stratum high_pressure` | as above | as above | as above | as above | 33.05 |
-| COCO D-FINE-L ◦ | `coco_dfine_l` | D-FINE codebase | the postprocessor's top query–class pairs | final decoder query | top-$K$ | 53.78 |
-| COCO DEIM-L ◦ | `coco_deim_l` | DEIM codebase | the postprocessor's top query–class pairs | final decoder query | top-$K$ | 54.49 |
-| COCO DEIMv2-S ◦ | `coco_deimv2_s` | DEIMv2 codebase | the postprocessor's top query–class pairs | final decoder query | top-$K$ | 50.71 |
-| COCO DINO-R50 ◦ | `coco_dino_r50` | mmdetection 3.x | the head's top query–class pairs | final decoder query | top-$K$ | 50.62 |
-| COCO YOLO26s O2O ◦ | `coco_yolo26s_o2o` | Ultralytics, one-to-one head | the head's own top 300 anchor–class pairs | RoIAlign mean on the anchor's level | top-$K$ | 47.66 |
-| CrowdHuman R50-FPN (focal) | `crowdhuman_r50_fpn_focal` | torchvision, trained by `train-detector` | proposals above the RoI head's floor before the final NMS | RoIAlign mean of the proposal | NMS, IoU .5, 100 | 86.90 |
-| CrowdHuman R50-FPN, 8k | `crowdhuman_r50_fpn_8k` | torchvision, trained by `train-detector` | as above | as above | NMS, IoU .5, 100 | 86.10 |
-| CrowdHuman DINO-R50 ◦ | `crowdhuman_dino_r50` | mmdetection 3.x | the head's top query–class pairs | final decoder query | top-$K$ | 92.18 |
-| CrowdHuman CrowdDet | `crowdhuman_crowddet` | mmdetection 3.x, multi-instance RoI head | every instance prediction of every proposal above the floor before Set-NMS | RoIAlign mean of the proposal | Set-NMS of the RoI head | 90.55 |
-| CrowdHuman DDQ-DETR ◦ | `crowdhuman_ddq_detr` | mmdetection 3.x | the head's top query–class pairs after DDQ's internal query NMS | final decoder query | top-$K$ | 93.65 |
-| CityPersons R50-FPN | `citypersons_r50_fpn` | torchvision or mmdetection 3.x | proposals above the RoI head's floor before the final NMS | RoIAlign mean of the proposal | class-wise NMS of the RoI head | 12.90 |
+| Setting | Preset | Framework | Candidates | Feature | Native decoder | Native | $r_N$ (%) |
+|---|---|---|---|---|---|---:|---:|
+| COCO YOLOv8n | `coco_yolov8n` | Ultralytics, one-to-many head | anchor–class pairs above .001 before NMS | RoIAlign mean on the anchor's level | NMS, IoU .7, 300 | 37.25 | 5.1 |
+| COCO YOLOv12-L | `coco_yolov12l` | Ultralytics, one-to-many head | anchor–class pairs above .001 before NMS | RoIAlign mean on the anchor's level | NMS, IoU .7, 300 | 53.61 | 4.3 |
+| COCO YOLO26s O2M | `coco_yolo26s_o2m` | Ultralytics, one-to-many head | anchor–class pairs above .001 before NMS | RoIAlign mean on the anchor's level | NMS, IoU .7, 300 | 48.42 | 4.6 |
+| COCO Faster R-CNN | `coco_faster_rcnn` | torchvision or mmdetection 3.x | proposal–class pairs above the RoI head's floor before the final NMS | RoIAlign mean of the proposal | class-wise NMS of the RoI head | 40.05 | 6.0 |
+| COCO Faster R-CNN, HP | `coco_faster_rcnn`, `--stratum high_pressure` | as above | as above | as above | as above | 33.05 | 11.8 |
+| COCO D-FINE-L ◦ | `coco_dfine_l` | D-FINE codebase | the postprocessor's top query–class pairs | final decoder query | top-$K$ | 53.78 | 2.3 |
+| COCO DEIM-L ◦ | `coco_deim_l` | DEIM codebase | the postprocessor's top query–class pairs | final decoder query | top-$K$ | 54.49 | 2.4 |
+| COCO DEIMv2-S ◦ | `coco_deimv2_s` | DEIMv2 codebase | the postprocessor's top query–class pairs | final decoder query | top-$K$ | 50.71 | 2.5 |
+| COCO DINO-R50 ◦ | `coco_dino_r50` | mmdetection 3.x | the head's top query–class pairs | final decoder query | top-$K$ | 50.62 | 2.6 |
+| COCO YOLO26s O2O ◦ | `coco_yolo26s_o2o` | Ultralytics, one-to-one head | the head's own top 300 anchor–class pairs | RoIAlign mean on the anchor's level | top-$K$ | 47.66 | 1.9 |
+| CrowdHuman R50-FPN (focal) | `crowdhuman_r50_fpn_focal` | torchvision, trained by `train-detector` | proposals above the RoI head's floor before the final NMS | RoIAlign mean of the proposal | NMS, IoU .5, 100 | 86.90 | 5.6 |
+| CrowdHuman R50-FPN, 8k | `crowdhuman_r50_fpn_8k` | torchvision, trained by `train-detector` | as above | as above | NMS, IoU .5, 100 | 86.10 | 6.2 |
+| CrowdHuman DINO-R50 ◦ | `crowdhuman_dino_r50` | mmdetection 3.x | the head's top query–class pairs | final decoder query | top-$K$ | 92.18 | 3.1 |
+| CrowdHuman CrowdDet | `crowdhuman_crowddet` | mmdetection 3.x, multi-instance RoI head | every instance prediction of every proposal above the floor before Set-NMS | RoIAlign mean of the proposal | Set-NMS of the RoI head | 90.55 | 3.6 |
+| CrowdHuman DDQ-DETR ◦ | `crowdhuman_ddq_detr` | mmdetection 3.x | the head's top query–class pairs after DDQ's internal query NMS | final decoder query | top-$K$ | 93.65 | 2.2 |
+| CityPersons R50-FPN | `citypersons_r50_fpn` | torchvision or mmdetection 3.x | proposals above the RoI head's floor before the final NMS | RoIAlign mean of the proposal | class-wise NMS of the RoI head | 12.90 | 5.4 |
 
-◦: one-to-one detector. Table 1 Native is COCO AP on val2017, CrowdHuman AP$_{50}$ on the audit split (focal and 8k) or on CrowdHuman val, and CityPersons MR$^{-2}$, all at $K=100$. COCO detectors with 80 classes map class $i$ to the $i$-th COCO category ID; pedestrian detectors keep their person class as class 1.
+◦: one-to-one detector. Native and $r_N$ are the columns of Table 1 at $K=100$: Native is COCO AP on val2017, CrowdHuman AP$_{50}$ on the audit split (focal and 8k) or on CrowdHuman val, and CityPersons MR$^{-2}$; $r_N$ is the pooled native shortfall $(Q-C)/Q$. For the focal detector, Table F3 adds the candidates per audit image (mean 312, 99th percentile 500) and Sec. 1 the 2.85k attainable people its native decoder leaves unreported. COCO detectors with 80 classes map class $i$ to the $i$-th COCO category ID; pedestrian detectors keep their person class as class 1.
 
 ## How each framework is read
 
@@ -64,11 +64,13 @@ The score boundary is the export's floor, or the lowest exported score when the 
 | Item | Value |
 |---|---|
 | Model | Faster R-CNN ResNet-50-FPN, frozen batch normalization, ImageNet ResNet-50 initialization, three trainable backbone stages |
-| Anchors | sizes 32, 64, 128, 256, 512; height/width ratios 1, 2, 3 |
-| Input | shorter side 800, longer side at most 1400; horizontal flip with probability .5 |
+| Anchors | torchvision's defaults: sizes 32, 64, 128, 256, 512; height/width ratios 0.5, 1, 2 |
+| Input | shorter side 800, longer side at most 1333; horizontal flip with probability .5 |
 | Optimization | SGD, momentum .9, weight decay $10^{-4}$, .02 per 16 images (batch 8: .01), 800 linear warm-up iterations from .001, 30 epochs, ×.1 at epochs 24 and 27, mixed precision |
 | Targets | full-body boxes as class 1; `mask` boxes and `extra.ignore=1` are ignore regions: an anchor or proposal whose intersection over its own area with one exceeds .5 is neither positive nor negative |
 | Order | images in a permutation drawn from seed 20261022 and the epoch; flips drawn from seed, epoch and image |
+
+Architecture, anchors and input size are those of the model `export-crowdhuman` builds, so every checkpoint exports through it unchanged.
 
 | Detector | Trains on | Exports |
 |---|---|---|
@@ -105,7 +107,7 @@ python run_dialdet_arrhenius.py native-report --manifest exports/coco_yolov8n/ma
   --detector coco_yolov8n --coco-annotations coco/annotations/instances_val2017.json --output native/coco_yolov8n
 ```
 
-`--image-list` also works on `export-coco`, `export-crowdhuman` and `export-citypersons`; images keep the order of the annotation file. `native-report` writes the native predictions at every `--budgets` value, evaluates them with `evaluate` (COCO AP through pycocotools, CrowdHuman AP$_{50}$ and MR$^{-2}$ through the upstream evaluator, matching diagnostics on every dataset), and stores `NATIVE_REPORT.json` with the measured value, the Table 1 Native value of the setting and their difference; `--stratum high_pressure` measures the top fifth of the images by attainable $H$.
+`--image-list` also works on `export-coco`, `export-crowdhuman` and `export-citypersons`; images keep the order of the annotation file. `native-report` writes the native predictions at every `--budgets` value, evaluates them with `evaluate` (COCO AP through pycocotools, CrowdHuman AP$_{50}$ and MR$^{-2}$ through the upstream evaluator, matching diagnostics on every dataset), and stores `NATIVE_REPORT.json` with the checks of the setting: the measured native metric against Table 1's Native, the pooled native shortfall against $r_N$, and for the focal detector the candidates per image (mean, 99th percentile) against Table F3 and the unreported attainable people against the 2.85k of Sec. 1. `--stratum high_pressure` measures the top fifth of the images by attainable $H$.
 
 ## On Arrhenius
 
@@ -143,6 +145,6 @@ tail -f /nobackup/proj/disk/naiss2025-6-428/from-alvis/tnnls/logs/dialdet_detect
 | `BACKBONE_WEIGHTS` | torchvision's ImageNet ResNet-50 weights; a path selects a local state dictionary |
 | `WORKERS`, `SEED`, `RUN_NAME` | `12`, `20261022`, `detectors` |
 
-The table of measured and Table 1 Native values lands in `outputs/dialdet_detectors/<RUN_NAME>/NATIVE_SUMMARY.md`. `<tag>_minimal.zip` holds every `TRAINING.json`, `EXPORT_CHECK.json`, manifest, `NATIVE_REPORT.json`, the role lists' `ROLES.json` and the logs; `<tag>_full.zip` adds the detector checkpoints and every candidate record.
+The table of measured and Table 1 values (Native, $r_N$) with the candidates per image lands in `outputs/dialdet_detectors/<RUN_NAME>/NATIVE_SUMMARY.md`. `<tag>_minimal.zip` holds every `TRAINING.json`, `EXPORT_CHECK.json`, manifest, `NATIVE_REPORT.json`, the role lists' `ROLES.json` and the logs; `<tag>_full.zip` adds the detector checkpoints and every candidate record.
 
 [`tests/test_candidate_export.py`](../tests/test_candidate_export.py) checks the selection rules, the letterbox geometry, the RoIAlign means against a direct bilinear reference, the dataset order, the export with its per-image checks, the native decoders and the agreement of the presets with Table 1; [`tests/test_detector_training.py`](../tests/test_detector_training.py) checks the training configuration, schedule, targets and draws.

@@ -1,6 +1,7 @@
 {
   "schema": "dialdet-detector-training-v1",
   "architecture": "torchvision Faster R-CNN ResNet-50-FPN, frozen batch normalization",
+  "exporter_model": "the torchvision model export-crowdhuman builds: default anchors, input 800/1333, default RPN and RoI heads, background and person",
   "initialization": "ImageNet ResNet-50, torchvision IMAGENET1K_V1",
   "num_classes": 2,
   "anchor_sizes": [
@@ -21,13 +22,13 @@
     ]
   ],
   "anchor_aspect_ratios": [
+    0.5,
     1.0,
-    2.0,
-    3.0
+    2.0
   ],
   "anchor_aspect_ratio_definition": "height / width",
   "min_size": 800,
-  "max_size": 1400,
+  "max_size": 1333,
   "trainable_backbone_layers": 3,
   "epochs": 30,
   "lr_steps": [

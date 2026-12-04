@@ -287,6 +287,14 @@ class ExportTest(unittest.TestCase):
             self.assertEqual({len(row["selected_indices"]) for row in rows if row["K"] == 2}, {2})
             hp = native_report(folder / "export" / "manifest.json", folder / "hp", budgets=[1], stratum="high_pressure")
             self.assertEqual(hp["images"], 1)
+            self.assertEqual((report["candidates"]["mean"], report["candidates"]["p99"]), (4., 4.))
+            self.assertEqual(report["metrics"]["2"]["shortfall_people"], 0)
+            named = native_report(folder / "export" / "manifest.json", folder / "named", budgets=[100],
+                                  export="coco_yolov8n")
+            self.assertEqual(named["checks"]["native_shortfall_percent"]["reference"], 5.1)
+            self.assertEqual(named["checks"]["native_shortfall_percent"]["measured"], 0.)
+            self.assertEqual(named["reference"]["value"], 37.25)
+            self.assertNotIn("native", named["checks"])
 
 
 class NativeDecoderTest(unittest.TestCase):
@@ -326,8 +334,13 @@ class SpecificationTest(unittest.TestCase):
                 self.assertIn(preset["kind"], ("detr", "two_stage", "multi_instance"), name)
         readme = (ROOT / "README.md").read_text()
         table = readme.split("| Dataset | Detector | $r_N$ (%) | Native |")[1].split("\n\n")[0]
-        natives = [float(row.split("|")[4]) for row in table.splitlines()[2:] if row.startswith("|")]
-        self.assertEqual(natives, [row["native_reference"] for row in detectors["settings"]])
+        rows = [row.split("|") for row in table.splitlines()[2:] if row.startswith("|")]
+        self.assertEqual([float(row[4]) for row in rows], [row["native_reference"] for row in detectors["settings"]])
+        self.assertEqual([float(row[3]) for row in rows],
+                         [row["native_shortfall_reference"] for row in detectors["settings"]])
+        focal = [row for row in detectors["settings"] if row["export"] == "crowdhuman_r50_fpn_focal"][0]
+        self.assertEqual((focal["candidate_reference"]["mean"], focal["candidate_reference"]["p99"]), (312, 500))
+        self.assertIn("2.85k", focal["shortfall_people_reference"]["source"])
 
     def test_class_rules(self):
         allowed, table, _ = class_rule("coco", 80)

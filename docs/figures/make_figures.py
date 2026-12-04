@@ -2104,7 +2104,7 @@ def fig23_detectors():
     card(ax, 65.0, 53.6, 38.0, 11.0, fc=GREY_L, ec=GREY_D, lw=1.2, r=1.0)
     text(ax, 66.3, 62.8, "train-detector", size=8.8, weight="semibold")
     text(ax, 101.7, 62.8, "configs/detector_training.json", size=7.0, ha="right", color=INK2)
-    text(ax, 66.3, 60.3, "CrowdHuman R50-FPN on the role lists of make-roles:", size=7.2)
+    text(ax, 66.3, 60.3, "the R50-FPN export-crowdhuman builds, on the role lists:", size=7.2)
     text(ax, 66.3, 58.4, "deployed on 15,000 train → exports the 4,370 val images", size=7.0)
     text(ax, 66.3, 56.6, "fold k on 11,250 → exports its 3,750 out-of-fold images", size=7.0)
     text(ax, 66.3, 54.8, "8k on 8,000 → exports fit, dev and audit of the 8k set", size=7.0)
@@ -2137,8 +2137,9 @@ def fig23_detectors():
                                 "fit, dev, calibration and audit of every setting"], TEAL, TEAL_L),
                ("pipeline", ["train, tune-local, tune-decoders, infer, evaluate:",
                              "encoder, eleven decoders, allocation and certificates"], AMBER, AMBER_L),
-               ("native-report", ["native decoder through the dataset evaluator, minus Table 1's Native",
-                                  "COCO AP · CrowdHuman AP$_{50}$ · HP: top fifth by attainable $H$"], VIOLET, VIOLET_L)]
+               ("native-report", ["native decoder through the dataset evaluator: Table 1's Native and $r_N$",
+                                  "focal: candidates per image (Table F3) · HP: top fifth by attainable $H$"], VIOLET,
+                VIOLET_L)]
     for k, (name, body, edge, fill) in enumerate(outputs):
         y = top - k * (height + gap) - height
         card(ax, 107.0, y, 48.0, height, fc=fill, ec=edge, lw=1.2, r=1.0)

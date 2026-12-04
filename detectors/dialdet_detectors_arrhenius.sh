@@ -275,17 +275,24 @@ if stage native; then
 import json
 import sys
 from pathlib import Path
-print("| Setting | Export | Metric | Measured | Table 1 | Difference |")
-print("|---|---|---|---:|---:|---:|")
+print("| Setting | Export | Metric | Measured | Table 1 | Difference | r_N measured | r_N Table 1 | N mean / p99 |")
+print("|---|---|---|---:|---:|---:|---:|---:|---:|")
 for path in sorted(Path(sys.argv[1], "native").glob("*/NATIVE_REPORT.json")):
+    if ".previous_" in path.parent.name:
+        continue
     report = json.loads(path.read_text())
     reference = report.get("reference", {})
-    measured = report["metrics"].get("100", {}).get("value")
-    shown = "" if measured is None else f"{measured:.2f}"
-    table = reference.get("value")
-    difference = report.get("difference")
-    print(f"| {reference.get('setting', path.parent.name)} | {report.get('export')} | {reference.get('metric', '')} | "
-          f"{shown} | {'' if table is None else f'{table:.2f}'} | {'' if difference is None else f'{difference:+.2f}'} |")
+    checks = report.get("checks", {})
+    measured = report["metrics"].get("100", {})
+    value, table = measured.get("value"), reference.get("value")
+    shortfall = checks.get("native_shortfall_percent", {})
+    cells = [reference.get("setting", path.parent.name), str(report.get("export")), reference.get("metric", ""),
+             "" if value is None else f"{value:.2f}", "" if table is None else f"{table:.2f}",
+             "" if "native" not in checks else f"{checks['native']['difference']:+.2f}",
+             "" if "shortfall_percent" not in measured else f"{measured['shortfall_percent']:.1f}",
+             "" if "reference" not in shortfall else f"{shortfall['reference']:.1f}",
+             f"{report['candidates']['mean']:.0f} / {report['candidates']['p99']:.0f}"]
+    print("| " + " | ".join(cells) + " |")
 PY
   cat "$RUN_DIR/NATIVE_SUMMARY.md"
 fi
@@ -301,6 +308,9 @@ if stage pack; then
     for file in NATIVE_SUMMARY.md public_exports.list detectors/*/TRAINING.json exports/*/EXPORT_CHECK.json \
                 exports/*/*/EXPORT_CHECK.json exports/*/manifest.json exports/*/*/manifest.json manifests/*/*.json \
                 native/*/NATIVE_REPORT.json roles/*/ROLES.json roles/DATA_ROLES.json roles/DATA_ROLES.md; do
+      case "$file" in
+        *.previous_*) continue ;;
+      esac
       if [ -f "$file" ]; then
         cp --parents "$file" "$MINIMAL/"
       fi
