@@ -2066,6 +2066,112 @@ def gallery_guide():
     save(fig, "qualitative/how_to_read")
 
 
+def fig23_detectors():
+    fig, ax = canvas(16, 7.6, 160, 76)
+    text(ax, 1.5, 74.0, "Detectors of the sixteen settings and their frozen candidate pools", size=11.5, weight="semibold")
+    text(ax, 1.5, 70.9, "configs/detectors.json holds one export preset per detector; every framework writes the same "
+         "candidate contract, checked image by image against the detector's own detections", size=8.6, color=INK2)
+    frameworks = [
+        ("torchvision", "export-coco · export-crowdhuman · export-citypersons", GREY_D, GREY_L,
+         "COCO Faster R-CNN and its HP stratum · CrowdHuman R50-FPN focal and 8k · CityPersons R50-FPN",
+         "RoI head output before the final class-wise NMS; RPN unchanged",
+         "spatial mean of the proposal's RoIAlign output", "class-wise NMS, IoU .5, 100 detections"),
+        ("Ultralytics", "export-candidates", TEAL, TEAL_L,
+         "COCO YOLOv8n · YOLOv12-L · YOLO26s one-to-many head · YOLO26s one-to-one head",
+         "both branches of the chosen head on the pyramid maps entering it",
+         "RoIAlign mean on the anchor's pyramid level, in that level's channel block",
+         "one-to-many: NMS, IoU .7, 300 detections; one-to-one: top-K"),
+        ("D-FINE, DEIM, DEIMv2 codebases", "export-candidates", AMBER, AMBER_L,
+         "COCO D-FINE-L · DEIM-L · DEIMv2-S",
+         "pred_logits and pred_boxes of the final decoder layer; validation transforms of the configuration",
+         "final decoder query, the input of the layer that gives pred_logits", "top-K of the postprocessor"),
+        ("mmdetection 3.x", "export-candidates", VIOLET, VIOLET_L,
+         "COCO DINO-R50 · CrowdHuman DINO-R50, DDQ-DETR, CrowdDet",
+         "arguments of the head's predict_by_feat, the tensors its own post-processing receives",
+         "DETR heads: final decoder query; RoI heads: RoI extractor mean",
+         "top-K; class-wise NMS; Set-NMS over proposal sets for CrowdDet"),
+    ]
+    top, height, gap = 64.6, 11.0, 1.15
+    for k, (name, command, edge, fill, settings, tap, feature, native) in enumerate(frameworks):
+        y = top - k * (height + gap) - height
+        card(ax, 1.5, y, 60.0, height, fc=fill, ec=edge, lw=1.2, r=1.0)
+        text(ax, 2.8, y + height - 1.8, name, size=8.8, weight="semibold")
+        text(ax, 60.2, y + height - 1.8, command, size=7.2, ha="right", color=INK2)
+        text(ax, 2.8, y + height - 4.1, settings, size=7.3, weight="medium")
+        for n, (label, value) in enumerate((("tap", tap), ("feature", feature), ("native", native))):
+            text(ax, 2.8, y + height - 6.1 - 1.75 * n, label, size=6.9, color=edge, weight="semibold")
+            text(ax, 9.6, y + height - 6.1 - 1.75 * n, value, size=6.9)
+    card(ax, 65.0, 53.6, 38.0, 11.0, fc=GREY_L, ec=GREY_D, lw=1.2, r=1.0)
+    text(ax, 66.3, 62.8, "train-detector", size=8.8, weight="semibold")
+    text(ax, 101.7, 62.8, "configs/detector_training.json", size=7.0, ha="right", color=INK2)
+    text(ax, 66.3, 60.3, "CrowdHuman R50-FPN on the role lists of make-roles:", size=7.2)
+    text(ax, 66.3, 58.4, "deployed on 15,000 train → exports the 4,370 val images", size=7.0)
+    text(ax, 66.3, 56.6, "fold k on 11,250 → exports its 3,750 out-of-fold images", size=7.0)
+    text(ax, 66.3, 54.8, "8k on 8,000 → exports fit, dev and audit of the 8k set", size=7.0)
+    arrow(ax, (65.0, 61.6), (61.7, 61.6), color=GREY_D, lw=1.3, ms=10)
+    card(ax, 65.0, 28.9, 38.0, 22.6, fc="white", ec=INK, lw=1.4, r=1.2)
+    text(ax, 66.3, 49.2, "candidate contract (Appendix B.1)", size=8.8, weight="semibold")
+    lines = [("(id, b, c, s$_{det}$, f)", "source ID, box, class, native score, feature"),
+             ("floor", "the detector's own score floor, strict >"),
+             ("N ≤ 500", "kept by native score, then candidate ID"),
+             ("id", "source index × classes + class index"),
+             ("padding", "none; empty images stay empty"),
+             ("recorded", "expansion, preprocessing, checkpoint and"),
+             ("", "configuration SHA-256, native decoder")]
+    for n, (key, value) in enumerate(lines):
+        text(ax, 66.3, 46.3 - 2.35 * n, key, size=7.2, weight="semibold")
+        text(ax, 77.0, 46.3 - 2.35 * n, value, size=7.2)
+    card(ax, 65.0, 16.6, 38.0, 10.4, fc=RED_L, ec=RED, lw=1.2, r=1.0)
+    text(ax, 66.3, 25.0, "checks on every image", size=8.8, weight="semibold")
+    text(ax, 66.3, 22.5, "every own detection above the exported score", size=7.1)
+    text(ax, 66.3, 20.8, "boundary is an exported candidate, else the export stops", size=7.1)
+    text(ax, 66.3, 18.6, "the native decoder on the export is compared with the own detections", size=7.1, color=INK2)
+    for k in range(4):
+        y = 55.8 if k == 0 else top - k * (height + gap) - height / 2
+        target = min(max(y, 31.0), 49.0)
+        arrow(ax, (61.6, y), (64.8, target), color=frameworks[k][2], lw=1.2, ms=9, rad=0.0)
+    arrow(ax, (84.0, 28.8), (84.0, 27.2), color=RED, lw=1.2, ms=9)
+    outputs = [("frozen export", ["manifest.json, records/*.npz, EXPORT_CHECK.json",
+                                  "SHA-256 of checkpoint, configuration and annotations in every record"], INK, GREY_L),
+               ("apply-roles", ["role manifests from the lists of configs/data_roles.json:",
+                                "fit, dev, calibration and audit of every setting"], TEAL, TEAL_L),
+               ("pipeline", ["train, tune-local, tune-decoders, infer, evaluate:",
+                             "encoder, eleven decoders, allocation and certificates"], AMBER, AMBER_L),
+               ("native-report", ["native decoder through the dataset evaluator, minus Table 1's Native",
+                                  "COCO AP · CrowdHuman AP$_{50}$ · HP: top fifth by attainable $H$"], VIOLET, VIOLET_L)]
+    for k, (name, body, edge, fill) in enumerate(outputs):
+        y = top - k * (height + gap) - height
+        card(ax, 107.0, y, 48.0, height, fc=fill, ec=edge, lw=1.2, r=1.0)
+        text(ax, 108.3, y + height - 2.2, name, size=8.8, weight="semibold")
+        text(ax, 108.3, y + height - 5.3, body[0], size=7.1)
+        text(ax, 108.3, y + height - 7.5, body[1], size=7.1, color=INK2)
+        if k in (1, 2):
+            arrow(ax, (131.0, y + height + gap + 0.05), (131.0, y + height + 0.15), color=edge, lw=1.2, ms=9)
+    arrow(ax, (103.2, 40.2), (106.8, 59.1), color=INK, lw=1.3, ms=10, rad=-0.15)
+    ax.plot([155.1, 157.6, 157.6], [59.1, 59.1, 22.9], color=VIOLET, lw=1.1, zorder=4, solid_capstyle="round")
+    arrow(ax, (157.6, 22.9), (155.2, 22.9), color=VIOLET, lw=1.1, ms=9)
+    stages = [("1  role lists", "make-roles, two\nCrowdHuman protocols"),
+              ("2  train-detector", "deployed, fold 0–3, 8k;\nresumes after each epoch"),
+              ("3  CrowdHuman exports", "fold, deployed and 8k\npools, apply-roles"),
+              ("4  public exports", "every preset named in\nCHECKPOINTS"),
+              ("5  native-report", "every export;\nNATIVE_SUMMARY.md"),
+              ("6  pack", "<tag>_minimal.zip,\n<tag>_full.zip")]
+    card(ax, 1.5, 1.0, 157.0, 13.4, fc=GREY_L, ec="none", r=1.0)
+    text(ax, 2.8, 12.4, "detectors/dialdet_detectors_arrhenius.sh: one job, six chained stages", size=8.4,
+         weight="semibold")
+    text(ax, 157.2, 12.4, "Monitor:  tail -f <base>/logs/dialdet_detectors_<jobid>.out  and  .err", size=7.4,
+         ha="right", color=INK2)
+    width = 24.2
+    for k, (name, body) in enumerate(stages):
+        x = 2.8 + k * (width + 1.95)
+        card(ax, x, 2.0, width, 8.4, fc="white", ec=AXIS, lw=1.0, r=0.8, z=3)
+        text(ax, x + 1.0, 8.7, name, size=7.6, weight="semibold", z=4)
+        text(ax, x + 1.0, 5.0, body, size=6.9, z=4, linespacing=1.35)
+        if k < len(stages) - 1:
+            arrow(ax, (x + width + 0.15, 6.2), (x + width + 1.8, 6.2), lw=1.1, ms=8, z=5)
+    save(fig, "fig23_detectors")
+
+
 FIGURES = {
     "fig01": fig01_overview, "fig02": fig02_regimes, "fig03": fig03_identity_mass, "fig04": fig04_encoder,
     "fig05": fig05_support, "fig06": fig06_objective, "fig07": fig07_admission, "fig08": fig08_exchange,
@@ -2073,6 +2179,7 @@ FIGURES = {
     "fig13": fig13_data_roles, "fig14": fig14_settings, "fig15": fig15_decoders, "fig16": fig16_budgets,
     "fig17": fig17_mechanisms, "fig18": fig18_cost, "fig19": fig19_qualitative_pipeline,
     "fig20": fig20_decoder_catalogue, "fig21": fig21_comparison_job, "fig22": fig22_data_roles,
+    "fig23": fig23_detectors,
     "gallery": gallery_examples, "guide": gallery_guide,
 }
 

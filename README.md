@@ -9,6 +9,7 @@
 <a href="#10--qualitative-examples">Qualitative examples</a> ·
 <a href="qualitative/README.md">Compare4 export</a> ·
 <a href="data_roles/README.md">Data roles</a> ·
+<a href="detectors/README.md">Detectors</a> ·
 <a href="docs/REVIEWER_GUIDE.md">Reviewer guide</a> ·
 <a href="VALIDATION_REPORT.md">Validation</a> ·
 <a href="README_ARRHENIUS.txt">Arrhenius</a>
@@ -376,9 +377,11 @@ The job writes `<tag>_minimal.zip` and `<tag>_full.zip` to the outputs folder. [
 
 The [implementation map](docs/IMPLEMENTATION_STATUS.md) connects each component to its code and tests and states the supported experimental scope; the [method guide](docs/METHOD.md) gives the mathematical contract with the same figures.
 
-### Supported detector and datasets
+### Detectors and datasets
 
-The built-in exporter supports **torchvision Faster R-CNN ResNet-50-FPN**. It bypasses final RoI detection NMS, retains RPN proposal processing, and freezes up to 500 candidate IDs, boxes, classes, native scores and appearance features per image. Other detector families need their own exporter implementing the [candidate contract](IMPLEMENTATION_NOTES.md#2-frozen-candidate-contract).
+<p align="center"><img src="docs/figures/fig23_detectors.png" width="100%" alt="Detector frameworks, the candidate contract, the per-image checks and the Arrhenius job"></p>
+
+Every detector of the sixteen settings has an export preset in [`configs/detectors.json`](configs/detectors.json) and is read through its own framework: **torchvision** Faster R-CNN R50-FPN (`export-coco`, `export-crowdhuman`, `export-citypersons`), **Ultralytics** YOLOv8n, YOLOv12-L and both heads of YOLO26s, the **D-FINE, DEIM and DEIMv2** codebases, and **mmdetection 3.x** for DINO-R50, DDQ-DETR and CrowdDet (`export-candidates`). Each export freezes up to 500 candidate IDs, boxes, classes, native scores and features per image under the [candidate contract](IMPLEMENTATION_NOTES.md#2-frozen-candidate-contract), and checks on every image that the detector's own detections are among the exported candidates. `train-detector` trains the CrowdHuman R50-FPN detectors of the focal and 8k settings on the role lists, and `native-report` measures each export's native decoder next to the Native column of Table 1. [detectors/README.md](detectors/README.md) gives the presets, the reading of each framework, the training values and the Arrhenius job [detectors/dialdet_detectors_arrhenius.sh](detectors/dialdet_detectors_arrhenius.sh).
 
 | Dataset | Native annotation input | Quality used by the allocator | Evaluation |
 |---|---|---|---|
@@ -386,7 +389,7 @@ The built-in exporter supports **torchvision Faster R-CNN ResNet-50-FPN**. It by
 | CrowdHuman | Full-body ODGT, including ignore regions | Probability at IoU 0.50 | Native prediction ODGT; AP50/MR through a local upstream CrowdDetection evaluator checkout; JI remains external |
 | CityPersons | Official MATLAB annotations | Probability at IoU 0.50 | Candidate export, training, allocation and matching audits; official CityPersons MR remains external |
 
-The CLI selects the dataset's quality target from the manifest and rejects conflicting explicit dataset options. The implemented comparison track changes membership and preserves native detector scores. See the [dataset workflows](docs/DATASETS.md) for export and evaluation commands, and [status and limitations](docs/IMPLEMENTATION_STATUS.md) for additional detectors, comparison tracks and controls.
+The CLI selects the dataset's quality target from the manifest and rejects conflicting explicit dataset options. The implemented comparison track changes membership and preserves native detector scores. See the [dataset workflows](docs/DATASETS.md) for export and evaluation commands, [detectors/README.md](detectors/README.md) for every detector, and the [implementation map](docs/IMPLEMENTATION_STATUS.md) for comparison tracks and controls.
 
 ### Quick local verification
 
@@ -470,6 +473,7 @@ For a review, follow [REVIEWER_GUIDE.md](docs/REVIEWER_GUIDE.md). For developmen
 | [`dialdet/`](dialdet) | candidate export, evidence network, objective, solver, certificate checker, comparison decoders, metrics, risk, statistics, study orchestration, CLI |
 | [`comparison/`](comparison) | decoder comparison job for Arrhenius and its guide |
 | [`data_roles/`](data_roles) | which images and annotations serve each use in every setting; role-list job for Arrhenius |
+| [`detectors/`](detectors) | export presets of the sixteen detectors, CrowdHuman detector training, native checks; detector job for Arrhenius |
 | [`qualitative/`](qualitative) | compare4 exporter and its Arrhenius and Alvis jobs |
 | [`configs/`](configs) | paper defaults, ablation variants, study and Arrhenius templates |
 | [`tests/`](tests) | unit, integration and release tests |

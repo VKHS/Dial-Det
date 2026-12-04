@@ -1,0 +1,97 @@
+{
+  "schema": "dialdet-detector-training-v1",
+  "architecture": "torchvision Faster R-CNN ResNet-50-FPN, frozen batch normalization",
+  "initialization": "ImageNet ResNet-50, torchvision IMAGENET1K_V1",
+  "num_classes": 2,
+  "anchor_sizes": [
+    [
+      32
+    ],
+    [
+      64
+    ],
+    [
+      128
+    ],
+    [
+      256
+    ],
+    [
+      512
+    ]
+  ],
+  "anchor_aspect_ratios": [
+    1.0,
+    2.0,
+    3.0
+  ],
+  "anchor_aspect_ratio_definition": "height / width",
+  "min_size": 800,
+  "max_size": 1400,
+  "trainable_backbone_layers": 3,
+  "epochs": 30,
+  "lr_steps": [
+    24,
+    27
+  ],
+  "lr_gamma": 0.1,
+  "batch_size": 8,
+  "base_learning_rate": 0.02,
+  "base_batch_size": 16,
+  "momentum": 0.9,
+  "weight_decay": 0.0001,
+  "warmup_iterations": 800,
+  "warmup_factor": 0.001,
+  "horizontal_flip": 0.5,
+  "ignore_iof": 0.5,
+  "ignore_rule": "boxes tagged mask or extra.ignore=1 are ignore regions; an anchor or proposal whose intersection over its own area with an ignore region exceeds ignore_iof is neither positive nor negative",
+  "targets": "full-body boxes of the ODGT file, person class 1",
+  "amp": true,
+  "log_every": 50,
+  "seed": 20261022,
+  "detectors": {
+    "deployed": {
+      "protocol": "crowdhuman_focal",
+      "train": "detector/deployed_train",
+      "exports": [
+        "val split: every image"
+      ]
+    },
+    "fold_0": {
+      "protocol": "crowdhuman_focal",
+      "train": "detector/fold_0_train",
+      "exports": [
+        "train split: detector/fold_0_out_of_fold"
+      ]
+    },
+    "fold_1": {
+      "protocol": "crowdhuman_focal",
+      "train": "detector/fold_1_train",
+      "exports": [
+        "train split: detector/fold_1_out_of_fold"
+      ]
+    },
+    "fold_2": {
+      "protocol": "crowdhuman_focal",
+      "train": "detector/fold_2_train",
+      "exports": [
+        "train split: detector/fold_2_out_of_fold"
+      ]
+    },
+    "fold_3": {
+      "protocol": "crowdhuman_focal",
+      "train": "detector/fold_3_train",
+      "exports": [
+        "train split: detector/fold_3_out_of_fold"
+      ]
+    },
+    "8k": {
+      "protocol": "crowdhuman_8k",
+      "train": "detector/train",
+      "exports": [
+        "train split: fit and dev of crowdhuman_8k",
+        "val split: audit of crowdhuman_8k"
+      ]
+    }
+  }
+}

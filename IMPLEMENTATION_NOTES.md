@@ -52,7 +52,7 @@ The implemented membership track restores native detector scores after every sel
 
 ### Dataset adapters
 
-All three native exporters use the frozen torchvision Faster R-CNN R50-FPN interface before final RoI detection NMS; RPN proposal generation remains intact. This is a concrete starting detector adapter, not a claim that arbitrary YOLO, DETR or MMDetection checkpoints load into torchvision. Additional detector backends must export the same frozen candidate contract.
+The three torchvision exporters read the frozen Faster R-CNN R50-FPN before final RoI detection NMS; RPN proposal generation remains intact. `export-candidates` reads every other detector of the sixteen settings through its own framework (Ultralytics, the D-FINE, DEIM and DEIMv2 codebases, mmdetection 3.x) under the same frozen candidate contract, and checks every image against the detector's own detections; [detectors/README.md](detectors/README.md) states the tap, feature and native decoder of each.
 
 COCO reads its instances JSON, retains native category IDs and records the detector label-table size. CrowdHuman reads full-body `fbox` from ODGT, retains `mask`/`extra.ignore` regions and keeps body targets independent of `head_attr.ignore`. Native person-class filtering occurs before the score-sorted candidate cap. A compatible local checkpoint is required for the pedestrian exporters; a two-class detector is the default. Explicit multiclass checkpoints preserve their original person class and source candidate IDs.
 

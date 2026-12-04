@@ -75,7 +75,7 @@ def validate_dataset_arguments(args):
         actual = merged_datasets.pop()
     elif document:
         actual = document["dataset"]
-    elif args.command.startswith("export-"):
+    elif args.command in ("export-coco", "export-crowdhuman", "export-citypersons"):
         actual = args.command.removeprefix("export-")
     elif args.command in ("smoke", "self-test"):
         actual = "synthetic"
@@ -605,6 +605,63 @@ def _pairs(values, label):
     return result
 
 
+def export_candidates_command(args):
+    from .candidate_export import export_candidates, read_image_list
+    from .native import load_detectors
+    detectors = load_detectors(args.specification)
+    if args.detector not in detectors["exports"]:
+        raise ValueError(f"unknown detector {args.detector}; choose one of {sorted(detectors['exports'])}")
+    preset = detectors["exports"][args.detector]
+    dataset = preset["dataset"]
+    if args.dataset and canonical_dataset(args.dataset) != dataset:
+        raise ValueError(f"--dataset {args.dataset} differs from the {dataset} data of {args.detector}")
+    framework = args.framework or preset["framework"]
+    if framework not in preset.get("frameworks", [preset["framework"]]):
+        raise ValueError(f"{args.detector} is exported through {preset.get('frameworks', [preset['framework']])}")
+    image_ids = read_image_list(args.image_list) if args.image_list else None
+    _device_check(args.device)
+    if framework == "torchvision":
+        from . import exporter
+        options = {"checkpoint": args.checkpoint, "limit": args.max_images, "device": args.device,
+                   "score_floor": args.score_floor, "role": args.role, "image_ids": image_ids,
+                   "max_candidates": args.max_candidates}
+        if dataset == "coco":
+            return exporter.export_coco(args.images, args.annotations, args.output, download_weights=args.download_weights,
+                                        num_classes=args.num_classes or 91, **options)
+        options.update(num_classes=args.num_classes or 2, person_class_id=args.person_class_id,
+                       dataset_split=args.dataset_split)
+        if dataset == "crowdhuman":
+            return exporter.export_crowdhuman(args.images, args.annotations, args.output, **options)
+        return exporter.export_citypersons(args.images, args.annotations, args.output,
+                                           coordinate_origin=args.coordinate_origin, subset=args.citypersons_subset,
+                                           **options)
+    from .detector_adapters import build_adapter
+    if not args.checkpoint:
+        raise ValueError(f"{args.detector} needs --checkpoint")
+    adapter = build_adapter(args.detector, {**preset, "framework": framework}, args.checkpoint, args.device,
+                            args.detector_config, args.codebase, args.feature_module,
+                            {"imgsz": args.imgsz, "score_floor": args.score_floor,
+                             "max_candidates": args.max_candidates})
+    return export_candidates(dataset, args.images, args.annotations, args.output, adapter, args.role, image_ids,
+                             args.max_images, args.dataset_split, args.person_class_id, args.coordinate_origin,
+                             args.citypersons_subset, not args.no_check)
+
+
+def native_report_command(args):
+    from .native import native_report
+    return native_report(args.manifest, args.output, args.role, args.budgets, args.detector, args.specification,
+                         args.coco_annotations, args.crowdhuman_annotations, args.crowdhuman_evaluator,
+                         args.stratum, args.iou)
+
+
+def train_detector_command(args):
+    from .detector_training import train_detector
+    _device_check(args.device)
+    return train_detector(args.annotations, args.images, args.image_list, args.output, args.training_config,
+                          args.seed, args.device, args.workers, args.resume, args.epochs, args.batch_size,
+                          args.backbone_weights, args.max_images, args.dataset_split, args.name)
+
+
 def make_roles_command(args):
     from .data_roles import make_roles
     annotations = {key: paths[-1] for key, paths in _pairs(args.annotations, "--annotations").items()}
@@ -899,8 +956,60 @@ def make_parser():
         p.add_argument("--num-classes", type=int, default=91 if name == "export-coco" else 2,
                        help="Frozen detector label-table size including background")
         p.add_argument("--max-images", type=int)
+        p.add_argument("--image-list", help="Export only these image IDs, one per line, e.g. a role list")
         p.add_argument("--role", choices=("pool", "train", "dev", "calibration", "audit"), default="pool")
         p.add_argument("--score-floor", type=float)
+    p = commands.add_parser("export-candidates",
+                            help="Frozen candidates of a detector preset of configs/detectors.json")
+    common(p, device=True)
+    p.add_argument("--detector", required=True, help="Export preset, e.g. coco_yolov8n or crowdhuman_crowddet")
+    p.add_argument("--framework", choices=("torchvision", "ultralytics", "rtdetr", "mmdet"),
+                   help="Override for presets that list several frameworks")
+    p.add_argument("--checkpoint", help="Detector weights; their SHA-256 enters every record")
+    p.add_argument("--config", dest="detector_config", help="Detector configuration, absolute or relative to --codebase")
+    p.add_argument("--codebase", help="Source tree that defines the detector")
+    p.add_argument("--specification", help="Detector presets; default configs/detectors.json")
+    p.add_argument("--annotations", required=True)
+    p.add_argument("--images", required=True)
+    p.add_argument("--image-list", help="Export only these image IDs, one per line, e.g. a role list")
+    p.add_argument("--max-images", type=int)
+    p.add_argument("--role", choices=("pool", "train", "dev", "calibration", "audit"), default="pool")
+    p.add_argument("--split", "--dataset-split", dest="dataset_split", default=None)
+    p.add_argument("--person-class-id", type=int, default=1)
+    p.add_argument("--coordinate-origin", type=int, choices=(0, 1), default=0)
+    p.add_argument("--citypersons-subset", choices=("all", "reasonable"), default="all")
+    p.add_argument("--num-classes", type=int, help="torchvision label-table size including background")
+    p.add_argument("--download-weights", action="store_true", help="torchvision COCO weights")
+    p.add_argument("--score-floor", type=float, help="Override of the detector's own score floor")
+    p.add_argument("--max-candidates", type=int, default=500)
+    p.add_argument("--imgsz", type=int, help="Override of the Ultralytics input size")
+    p.add_argument("--feature-module", help="Module whose input is the query feature, when no layer is matched")
+    p.add_argument("--no-check", action="store_true", help="Skip the per-image comparison with the own detections")
+    p = commands.add_parser("native-report",
+                            help="Each detector's native decoder on its frozen export, through the dataset evaluator")
+    common(p, manifest=True)
+    p.add_argument("--role", choices=("pool", "train", "dev", "calibration", "audit"), default="pool")
+    p.add_argument("--detector", help="Export preset; names the native decoder and the Table 1 reference")
+    p.add_argument("--specification", help="Detector presets; default configs/detectors.json")
+    p.add_argument("--stratum", choices=("high_pressure",))
+    p.add_argument("--budgets", type=int, nargs="+", default=[100, 10])
+    p.add_argument("--iou", type=float, default=.5)
+    evaluator(p)
+    p = commands.add_parser("train-detector", help="Train a CrowdHuman R50-FPN detector on a role list")
+    common(p, device=True)
+    p.add_argument("--annotations", required=True, help="annotation_train.odgt")
+    p.add_argument("--images", required=True, help="CrowdHuman image directory")
+    p.add_argument("--image-list", required=True, help="Role list of the training images")
+    p.add_argument("--training-config", help="Default configs/detector_training.json")
+    p.add_argument("--name", help="deployed, fold_0, ..., fold_3 or 8k")
+    p.add_argument("--seed", type=int, default=20261022)
+    p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--epochs", type=int)
+    p.add_argument("--batch-size", type=int)
+    p.add_argument("--backbone-weights", help="Local ImageNet ResNet-50 state dictionary")
+    p.add_argument("--max-images", type=int)
+    p.add_argument("--split", "--dataset-split", dest="dataset_split", default=None)
+    p.add_argument("--resume", action="store_true")
     p = commands.add_parser("make-crossfit")
     common(p, manifest=True)
     p.add_argument("--seed", type=int, default=20261022)
@@ -976,22 +1085,27 @@ def main(argv=None):
                     "tune-local": tune_local_command, "fit-decoders": fit_decoders_command,
                     "tune-decoders": tune_decoders_command, "decoder-report": decoder_report_command,
                     "make-roles": make_roles_command, "apply-roles": apply_roles_command,
-                    "verify-roles": verify_roles_command}
+                    "verify-roles": verify_roles_command, "export-candidates": export_candidates_command,
+                    "native-report": native_report_command, "train-detector": train_detector_command}
         if args.command in handlers:
             result = handlers[args.command](args)
         elif args.command == "export-coco":
             from .exporter import export_coco
             _device_check(args.device)
+            from .candidate_export import read_image_list
             result = export_coco(args.images, args.annotations, args.output, checkpoint=args.weights,
                        download_weights=args.download_weights, limit=args.max_images, device=args.device,
-                       score_floor=args.score_floor, role=args.role, num_classes=args.num_classes)
+                       score_floor=args.score_floor, role=args.role, num_classes=args.num_classes,
+                       image_ids=read_image_list(args.image_list) if args.image_list else None)
         elif args.command in ("export-crowdhuman", "export-citypersons"):
             from . import exporter
             _device_check(args.device)
             export = getattr(exporter, args.command.replace("-", "_"))
+            from .candidate_export import read_image_list
             options = {"checkpoint": args.weights, "limit": args.max_images, "device": args.device,
                        "score_floor": args.score_floor, "role": args.role, "num_classes": args.num_classes,
-                       "person_class_id": args.person_class_id, "dataset_split": args.dataset_split}
+                       "person_class_id": args.person_class_id, "dataset_split": args.dataset_split,
+                       "image_ids": read_image_list(args.image_list) if args.image_list else None}
             if args.command == "export-citypersons":
                 options["coordinate_origin"] = args.coordinate_origin
                 options["subset"] = args.citypersons_subset

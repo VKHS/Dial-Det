@@ -1,0 +1,373 @@
+{
+  "schema": "dialdet-detectors-v1",
+  "contract": {
+    "candidate": "(id, b, c, s_det, f): source candidate ID, box, class, native score, frozen feature",
+    "score_floor": "the detector's own score floor, strict greater-than",
+    "max_candidates": 500,
+    "order": "descending native score, then candidate ID",
+    "padding": "none",
+    "candidate_id": "source_index * detector_num_classes + class_index",
+    "feature": "RoIAlign on the detector's pyramid level for two-stage and YOLO models; the decoder query for DETR-type models",
+    "recorded": "query-class expansion, ignore masks, preprocessing, checkpoint SHA-256, native decoder",
+    "checks": "every own detection of the detector above the exported score boundary is an exported candidate; the native decoder applied to the export is compared with the own detections image by image"
+  },
+  "frameworks": {
+    "torchvision": {
+      "commands": [
+        "export-coco",
+        "export-crowdhuman",
+        "export-citypersons"
+      ],
+      "tap": "RoI head output before the final class-wise NMS; RPN unchanged",
+      "feature": "spatial mean of the proposal's MultiScaleRoIAlign output",
+      "native_decoder": "class-wise NMS at the RoI head's threshold, detections_per_img"
+    },
+    "ultralytics": {
+      "commands": [
+        "export-candidates"
+      ],
+      "tap": "both branches of the chosen head on the pyramid maps entering the detection head",
+      "feature": "spatial mean of RoIAlign (7x7, sampling ratio 2) on the anchor's pyramid level, in that level's channel block",
+      "native_decoder": "one-to-many head: class-aware NMS at IoU .7, 300 detections; one-to-one head: top-K by score",
+      "verification": "decoded boxes and scores equal the head's own output on every anchor"
+    },
+    "rtdetr": {
+      "commands": [
+        "export-candidates"
+      ],
+      "tap": "pred_logits and pred_boxes of the final decoder layer; validation transforms of the configuration",
+      "feature": "input of the classification layer whose output equals pred_logits",
+      "native_decoder": "top-K by score"
+    },
+    "mmdet": {
+      "commands": [
+        "export-candidates"
+      ],
+      "tap": "arguments of the head's predict_by_feat: the tensors its own post-processing receives; test pipeline of the configuration",
+      "feature": "DETR heads: input of the classification layer whose output equals the final scores; RoI heads: spatial mean of the RoI extractor output",
+      "native_decoder": "DETR heads: top-K by score; RoI heads: class-wise NMS of rcnn test_cfg; multi-instance heads: Set-NMS of rcnn test_cfg"
+    }
+  },
+  "exports": {
+    "coco_yolov8n": {
+      "dataset": "coco",
+      "detector": "YOLOv8n",
+      "framework": "ultralytics",
+      "head": "o2m",
+      "imgsz": 640,
+      "pad": 0.5,
+      "score_floor": 0.001,
+      "native_decoder": {
+        "type": "nms",
+        "iou": 0.7,
+        "class_aware": true,
+        "max_detections": 300
+      },
+      "weights": "public COCO checkpoint",
+      "candidates": "every anchor-class pair above the floor before NMS"
+    },
+    "coco_yolov12l": {
+      "dataset": "coco",
+      "detector": "YOLOv12-L",
+      "framework": "ultralytics",
+      "head": "o2m",
+      "imgsz": 640,
+      "pad": 0.5,
+      "score_floor": 0.001,
+      "native_decoder": {
+        "type": "nms",
+        "iou": 0.7,
+        "class_aware": true,
+        "max_detections": 300
+      },
+      "weights": "public COCO checkpoint",
+      "candidates": "every anchor-class pair above the floor before NMS"
+    },
+    "coco_yolo26s_o2m": {
+      "dataset": "coco",
+      "detector": "YOLO26s, one-to-many head",
+      "framework": "ultralytics",
+      "head": "o2m",
+      "imgsz": 640,
+      "pad": 0.5,
+      "score_floor": 0.001,
+      "native_decoder": {
+        "type": "nms",
+        "iou": 0.7,
+        "class_aware": true,
+        "max_detections": 300
+      },
+      "weights": "public COCO checkpoint",
+      "candidates": "every anchor-class pair above the floor before NMS"
+    },
+    "coco_yolo26s_o2o": {
+      "dataset": "coco",
+      "detector": "YOLO26s, one-to-one head",
+      "framework": "ultralytics",
+      "head": "o2o",
+      "imgsz": 640,
+      "pad": 0.5,
+      "score_floor": 0.001,
+      "native_decoder": {
+        "type": "topk",
+        "max_detections": 300
+      },
+      "weights": "public COCO checkpoint",
+      "candidates": "the one-to-one head's own top 300 anchor-class pairs: top 300 anchors by best class score, then top 300 pairs among them"
+    },
+    "coco_faster_rcnn": {
+      "dataset": "coco",
+      "detector": "Faster R-CNN R50-FPN",
+      "framework": "torchvision",
+      "frameworks": [
+        "torchvision",
+        "mmdet"
+      ],
+      "kind": "two_stage",
+      "native_decoder": {
+        "type": "nms",
+        "iou": 0.5,
+        "class_aware": true,
+        "max_detections": 100
+      },
+      "weights": "public COCO checkpoint",
+      "candidates": "every proposal-class pair above the RoI head's score floor before the final NMS"
+    },
+    "coco_dfine_l": {
+      "dataset": "coco",
+      "detector": "D-FINE-L",
+      "framework": "rtdetr",
+      "config": "configs/dfine/dfine_hgnetv2_l_coco.yml",
+      "weights": "public COCO checkpoint",
+      "candidates": "the postprocessor's own top query-class pairs (num_top_queries) of the final decoder layer"
+    },
+    "coco_deim_l": {
+      "dataset": "coco",
+      "detector": "DEIM-L",
+      "framework": "rtdetr",
+      "config": "configs/deim_dfine/deim_hgnetv2_l_coco.yml",
+      "weights": "public COCO checkpoint",
+      "candidates": "the postprocessor's own top query-class pairs (num_top_queries) of the final decoder layer"
+    },
+    "coco_deimv2_s": {
+      "dataset": "coco",
+      "detector": "DEIMv2-S",
+      "framework": "rtdetr",
+      "config": "configs/deimv2/deimv2_dinov3_s_coco.yml",
+      "weights": "public COCO checkpoint",
+      "candidates": "the postprocessor's own top query-class pairs (num_top_queries) of the final decoder layer"
+    },
+    "coco_dino_r50": {
+      "dataset": "coco",
+      "detector": "DINO-R50",
+      "framework": "mmdet",
+      "kind": "detr",
+      "config": "configs/dino/dino-4scale_r50_8xb2-12e_coco.py",
+      "weights": "public COCO checkpoint",
+      "candidates": "the head's own top query-class pairs (max_per_img) of the final decoder layer"
+    },
+    "crowdhuman_r50_fpn_focal": {
+      "dataset": "crowdhuman",
+      "detector": "Faster R-CNN R50-FPN, focal",
+      "framework": "torchvision",
+      "native_decoder": {
+        "type": "nms",
+        "iou": 0.5,
+        "class_aware": true,
+        "max_detections": 100
+      },
+      "weights": "trained by train-detector: deployed detector on the 15,000 training images, fold detectors on 11,250 each",
+      "candidates": "every proposal above the RoI head's score floor before the final NMS"
+    },
+    "crowdhuman_r50_fpn_8k": {
+      "dataset": "crowdhuman",
+      "detector": "Faster R-CNN R50-FPN, 8k replicate",
+      "framework": "torchvision",
+      "native_decoder": {
+        "type": "nms",
+        "iou": 0.5,
+        "class_aware": true,
+        "max_detections": 100
+      },
+      "weights": "trained by train-detector on the 8,000 replicate images",
+      "candidates": "every proposal above the RoI head's score floor before the final NMS"
+    },
+    "crowdhuman_dino_r50": {
+      "dataset": "crowdhuman",
+      "detector": "DINO-R50",
+      "framework": "mmdet",
+      "kind": "detr",
+      "person_label": 0,
+      "weights": "public CrowdHuman checkpoint",
+      "candidates": "the head's own top query-class pairs (max_per_img) of the final decoder layer"
+    },
+    "crowdhuman_crowddet": {
+      "dataset": "crowdhuman",
+      "detector": "CrowdDet",
+      "framework": "mmdet",
+      "kind": "multi_instance",
+      "person_label": 0,
+      "weights": "public CrowdHuman checkpoint",
+      "candidates": "every instance prediction of every proposal above the score floor before Set-NMS; candidate_id // instances is the proposal"
+    },
+    "crowdhuman_ddq_detr": {
+      "dataset": "crowdhuman",
+      "detector": "DDQ-DETR",
+      "framework": "mmdet",
+      "kind": "detr",
+      "person_label": 0,
+      "weights": "public CrowdHuman checkpoint",
+      "candidates": "the head's own top query-class pairs (max_per_img) of the final decoder layer, after DDQ's internal query NMS"
+    },
+    "citypersons_r50_fpn": {
+      "dataset": "citypersons",
+      "detector": "Faster R-CNN R50-FPN",
+      "framework": "torchvision",
+      "frameworks": [
+        "torchvision",
+        "mmdet"
+      ],
+      "kind": "two_stage",
+      "person_label": 0,
+      "native_decoder": {
+        "type": "nms",
+        "iou": 0.5,
+        "class_aware": true,
+        "max_detections": 100
+      },
+      "weights": "public CityPersons checkpoint",
+      "candidates": "every proposal above the RoI head's score floor before the final NMS"
+    }
+  },
+  "settings": [
+    {
+      "setting": "COCO YOLOv8n",
+      "export": "coco_yolov8n",
+      "metric": "AP",
+      "native_reference": 37.25,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "COCO YOLOv12-L",
+      "export": "coco_yolov12l",
+      "metric": "AP",
+      "native_reference": 53.61,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "COCO YOLO26s O2M",
+      "export": "coco_yolo26s_o2m",
+      "metric": "AP",
+      "native_reference": 48.42,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "COCO Faster R-CNN",
+      "export": "coco_faster_rcnn",
+      "metric": "AP",
+      "native_reference": 40.05,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "COCO Faster R-CNN, HP",
+      "export": "coco_faster_rcnn",
+      "metric": "AP",
+      "native_reference": 33.05,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split",
+      "stratum": "high_pressure"
+    },
+    {
+      "setting": "COCO D-FINE-L",
+      "export": "coco_dfine_l",
+      "metric": "AP",
+      "native_reference": 53.78,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "COCO DEIM-L",
+      "export": "coco_deim_l",
+      "metric": "AP",
+      "native_reference": 54.49,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "COCO DEIMv2-S",
+      "export": "coco_deimv2_s",
+      "metric": "AP",
+      "native_reference": 50.71,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "COCO DINO-R50",
+      "export": "coco_dino_r50",
+      "metric": "AP",
+      "native_reference": 50.62,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "COCO YOLO26s O2O",
+      "export": "coco_yolo26s_o2o",
+      "metric": "AP",
+      "native_reference": 47.66,
+      "protocol": "coco_val2017_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "CrowdHuman R50-FPN (focal)",
+      "export": "crowdhuman_r50_fpn_focal",
+      "metric": "AP50",
+      "native_reference": 86.9,
+      "protocol": "crowdhuman_focal",
+      "population": "audit"
+    },
+    {
+      "setting": "CrowdHuman R50-FPN, 8k",
+      "export": "crowdhuman_r50_fpn_8k",
+      "metric": "AP50",
+      "native_reference": 86.1,
+      "protocol": "crowdhuman_8k",
+      "population": "audit"
+    },
+    {
+      "setting": "CrowdHuman DINO-R50",
+      "export": "crowdhuman_dino_r50",
+      "metric": "AP50",
+      "native_reference": 92.18,
+      "protocol": "crowdhuman_val_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "CrowdHuman CrowdDet",
+      "export": "crowdhuman_crowddet",
+      "metric": "AP50",
+      "native_reference": 90.55,
+      "protocol": "crowdhuman_val_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "CrowdHuman DDQ-DETR",
+      "export": "crowdhuman_ddq_detr",
+      "metric": "AP50",
+      "native_reference": 93.65,
+      "protocol": "crowdhuman_val_crossfit",
+      "population": "evaluation split"
+    },
+    {
+      "setting": "CityPersons R50-FPN",
+      "export": "citypersons_r50_fpn",
+      "metric": "MR-2",
+      "native_reference": 12.9,
+      "protocol": "citypersons_val_crossfit",
+      "population": "evaluation split"
+    }
+  ]
+}

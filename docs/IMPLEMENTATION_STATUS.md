@@ -29,6 +29,10 @@ Paper references identify the main paper or supplement; exact source files are i
 | Decoder comparison on Arrhenius: six chained stages, two archives | [`dialdet_decoders_arrhenius.sh`](../comparison/dialdet_decoders_arrhenius.sh) | executed end to end on synthetic data |
 | Data roles of every setting: specification, image-ID lists from the official annotations, manifests from the lists, run checks — Appendix B.6, Table B1 | [`data_roles.py`](../dialdet/data_roles.py), [`data_roles.json`](../configs/data_roles.json) | [`test_data_roles.py`](../tests/test_data_roles.py) |
 | Role-list job on Arrhenius | [`dialdet_data_roles_arrhenius.sh`](../data_roles/dialdet_data_roles_arrhenius.sh) | executed end to end on synthetic annotation files of the real sizes |
+| Candidate contract of every detector: selection, features, per-image checks — Appendix B.1, Table B2, E.5 | [`candidate_export.py`](../dialdet/candidate_export.py), [`detector_adapters.py`](../dialdet/detector_adapters.py), [`detectors.json`](../configs/detectors.json) | [`test_candidate_export.py`](../tests/test_candidate_export.py) |
+| Native decoders of the detectors and the Native column of Table 1 | [`native.py`](../dialdet/native.py) | [`test_candidate_export.py`](../tests/test_candidate_export.py) |
+| CrowdHuman R50-FPN detectors: deployed, four folds, 8k — Appendix B.6, Table B1 | [`detector_training.py`](../dialdet/detector_training.py), [`detector_training.json`](../configs/detector_training.json) | [`test_detector_training.py`](../tests/test_detector_training.py) |
+| Detector job on Arrhenius | [`dialdet_detectors_arrhenius.sh`](../detectors/dialdet_detectors_arrhenius.sh) | executed end to end with stand-in training and export on synthetic CrowdHuman files |
 | Compare4 qualitative export: selection, four-decoder panels, metric cards, archives | [`dialdet_compare4.py`](../qualitative/dialdet_compare4.py), [`dialdet_compare4_arrhenius.sh`](../qualitative/dialdet_compare4_arrhenius.sh) | [`test_qualitative.py`](../tests/test_qualitative.py) |
 | Figures of the README and this guide, with checks of every quoted analytic value | [`make_figures.py`](figures/make_figures.py) | runs its own checks before drawing |
 
@@ -38,7 +42,7 @@ The tests include exhaustive small-instance objective comparisons, LP-bound chec
 
 | Area | Implemented and available | Boundary a reader should retain |
 |---|---|---|
-| Detector export | torchvision Faster R-CNN ResNet-50-FPN with frozen candidate IDs/features/scores | Native YOLO, DETR-family, CrowdDet/DDQ and MMDetection exporters are absent; other backbones or framework checkpoints need an explicit adapter |
+| Detector export | Every detector of the sixteen settings through a preset of `configs/detectors.json`: torchvision Faster R-CNN R50-FPN (`export-coco`, `export-crowdhuman`, `export-citypersons`); Ultralytics YOLO heads, the D-FINE, DEIM and DEIMv2 codebases and mmdetection 3.x DETR, RoI and multi-instance heads (`export-candidates`); CrowdHuman R50-FPN training on the role lists (`train-detector`) | Each export runs the detector's own framework and checkpoint, given with `--checkpoint`, `--config` and `--codebase`; every image is checked against the detector's own detections, and `native-report` sets the native decoder next to Table 1 |
 | Dataset input | COCO instances JSON, CrowdHuman full-body ODGT, CityPersons MAT | Correct images, annotations and compatible checkpoints must be supplied |
 | Benchmark evaluation | Official COCO AP; CrowdHuman AP50/MR through a local upstream evaluator checkout | CityPersons official MR and CrowdHuman JI are external; matching counts never substitute for these metrics |
 | Output tracks | Membership track with native scores restored (`evaluate --track membership`) and own-score track with each method's output scores, DIAL-Det reporting $q$ (`evaluate --track complete`) | The own-score track carries no frozen-score certificate |
@@ -56,7 +60,11 @@ The following choices specify the reference implementation, including the networ
 
 | Decision | Reference realization |
 |---|---|
-| Frozen appearance | Spatial mean of the detector's RoIAlign features |
+| Frozen appearance | Spatial mean of the detector's RoIAlign features for two-stage and YOLO models; the final decoder query for DETR-type models |
+| YOLO exports | Ultralytics validation preprocessing (long side 640, centred in $\lceil s\cdot 640/32+0.5\rceil\cdot 32$ pixels per side, value 114); score floor .001 with one candidate per anchor and class; NMS at IoU .7 with 300 detections as native decoder; the one-to-one head keeps its top 300 anchors by best class score, then its top 300 pairs; RoIAlign means (7 × 7, sampling ratio 2) on the anchor's pyramid level, placed in that level's channel block |
+| DETR-type exports | The postprocessor's or head's own top query–class pairs of the final decoder layer, no score floor; the feature is the input of the classification layer whose output equals the final logits |
+| mmdetection RoI heads | Score floor, NMS IoU and detection count from `rcnn` of the configuration's test settings; features are spatial means of the RoI extractor output |
+| CrowdHuman detector training | ImageNet ResNet-50 with frozen batch normalization; anchors 32–512 with height/width ratios 1, 2, 3; input 800/1400; SGD, momentum .9, weight decay $10^{-4}$, .02 per 16 images, 800 warm-up iterations, 30 epochs with steps at 24 and 27, batch 8, flip .5, mixed precision; anchors and proposals covering an ignore region beyond .5 of their area are neither positive nor negative |
 | Rescue compatibility | Same-class filtering also applies to appearance-rescue neighbors |
 | Network internals | Hidden width 160, specified symmetric geometry, LeakyReLU attention and GELU/LayerNorm residual transformations |
 | Pair supervision | Every eligible support pair is used, so importance weights are one |

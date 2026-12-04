@@ -45,9 +45,19 @@ def build_detector(checkpoint: str | Path | None = None, download_weights: bool 
         checkpoint = Path(checkpoint).resolve()
         if not checkpoint.is_file():
             raise FileNotFoundError(checkpoint)
-        model = fasterrcnn_resnet50_fpn(weights=None, weights_backbone=None, num_classes=num_classes,
-                                       min_size=min_size, max_size=max_size)
         payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        detector_config = payload.get("detector_config") if isinstance(payload, dict) else None
+        options = {}
+        if detector_config is not None:
+            from torchvision.models.detection.anchor_utils import AnchorGenerator
+            if int(detector_config["num_classes"]) != num_classes:
+                raise ValueError("--num-classes differs from the checkpoint's detector configuration")
+            sizes = tuple(tuple(int(v) for v in level) for level in detector_config["anchor_sizes"])
+            ratios = tuple(float(v) for v in detector_config["anchor_aspect_ratios"])
+            options["rpn_anchor_generator"] = AnchorGenerator(sizes, (ratios,) * len(sizes))
+            min_size, max_size = int(detector_config["min_size"]), int(detector_config["max_size"])
+        model = fasterrcnn_resnet50_fpn(weights=None, weights_backbone=None, num_classes=num_classes,
+                                       min_size=min_size, max_size=max_size, **options)
         if isinstance(payload, dict) and "model" in payload:
             payload = payload["model"]
         elif isinstance(payload, dict) and "state_dict" in payload:
@@ -55,6 +65,9 @@ def build_detector(checkpoint: str | Path | None = None, download_weights: bool 
         model.load_state_dict(payload, strict=True)
         provenance = {"checkpoint": str(checkpoint), "checkpoint_sha256": sha256_file(checkpoint),
                       "download_authorized": False, "training_population": "not supplied; establish out-of-fold provenance separately"}
+        if detector_config is not None:
+            provenance["detector_config"] = detector_config
+            provenance["training_population"] = detector_config.get("training_population", "recorded in TRAINING.json")
     # A content identity is recorded for downloaded as well as local weights.
     # Hash before moving to CUDA; no implicit second download or model execution.
     digest = hashlib.sha256()
@@ -162,6 +175,8 @@ def export_image(model, image, image_id: str, ground_truth: list[dict[str, Any]]
     provenance = {**(metadata or {}), "exporter": "torchvision_fasterrcnn_pre_final_nms",
                   "torch_version": str(torch.__version__), "torchvision_version": str(torchvision.__version__),
                   "final_detection_nms_applied": False, "rpn_nms_preserved": True,
+                  "native_decoder": {"type": "nms", "iou": float(model.roi_heads.nms_thresh), "class_aware": True,
+                                     "max_detections": int(model.roi_heads.detections_per_img)},
                   "native_score_floor": native_floor,
                   "score_floor_relation": "strict greater-than, matching torchvision",
                   "max_candidates": max_candidates, "number_of_proposals": n_proposals,
@@ -185,11 +200,23 @@ def export_image(model, image, image_id: str, ground_truth: list[dict[str, Any]]
                            metadata=provenance)
 
 
+def _listed(images, image_ids, key):
+    if image_ids is None:
+        return images
+    wanted = [str(value) for value in image_ids]
+    present = {key(item) for item in images}
+    missing = [value for value in wanted if value not in present]
+    if missing:
+        raise ValueError(f"{len(missing)} listed images are outside the annotation file, e.g. {missing[0]}")
+    wanted = set(wanted)
+    return [item for item in images if key(item) in wanted]
+
+
 def export_coco(image_root: str | Path, annotations_file: str | Path, output_dir: str | Path,
                 checkpoint: str | Path | None = None, download_weights: bool = False,
                 limit: int | None = None, device: str = "cpu", score_floor: float | None = None,
                 max_candidates: int = 500, role: str = "pool", num_classes: int = 91,
-                min_size: int = 800, max_size: int = 1333) -> dict[str, Any]:
+                min_size: int = 800, max_size: int = 1333, image_ids=None) -> dict[str, Any]:
     """Export supplied COCO-format images/labels; does not obtain a dataset.
 
     The default pool role is intentional. The caller must establish the paper's
@@ -212,7 +239,8 @@ def export_coco(image_root: str | Path, annotations_file: str | Path, output_dir
     by_image: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for annotation in dataset["annotations"]:
         by_image[int(annotation["image_id"])].append(annotation)
-    images = sorted(dataset["images"], key=lambda item: int(item["id"]))
+    images = _listed(sorted(dataset["images"], key=lambda item: int(item["id"])), image_ids,
+                     lambda item: str(item["id"]))
     if limit is not None:
         images = images[:limit]
     if not images:
@@ -253,7 +281,7 @@ def export_crowdhuman(image_root: str | Path, annotations_file: str | Path, outp
                      device: str = "cpu", score_floor: float | None = None,
                      max_candidates: int = 500, role: str = "pool", num_classes: int = 2,
                      min_size: int = 800, max_size: int = 1333,
-                     person_class_id: int = 1, dataset_split: str | None = None) -> dict[str, Any]:
+                     person_class_id: int = 1, dataset_split: str | None = None, image_ids=None) -> dict[str, Any]:
     """Export CrowdHuman full-body candidates from native ODGT annotations.
 
     Supply a torchvision-compatible detector checkpoint. The default label space
@@ -276,6 +304,7 @@ def export_crowdhuman(image_root: str | Path, annotations_file: str | Path, outp
         raise ValueError("CrowdHuman export requires a local frozen detector --weights checkpoint")
     image_root, annotations_file, output_dir = Path(image_root).resolve(), Path(annotations_file).resolve(), Path(output_dir).resolve()
     images, split = load_crowdhuman_annotations(annotations_file, dataset_split, person_class_id)
+    images = _listed(images, image_ids, lambda item: item.image_id)
     if limit is not None:
         images = images[:limit]
     manifest_path = output_dir / "manifest.json"
@@ -326,7 +355,7 @@ def export_citypersons(image_root: str | Path, annotations_file: str | Path, out
                       max_candidates: int = 500, role: str = "pool", num_classes: int = 2,
                       min_size: int = 800, max_size: int = 1333,
                       person_class_id: int = 1, dataset_split: str | None = None,
-                      coordinate_origin: int = 0, subset: str = "all") -> dict[str, Any]:
+                      coordinate_origin: int = 0, subset: str = "all", image_ids=None) -> dict[str, Any]:
     """Export native CityPersons MAT annotations and person-only candidates.
 
     image_root points at the selected Cityscapes leftImg8bit split directory,
@@ -350,6 +379,7 @@ def export_citypersons(image_root: str | Path, annotations_file: str | Path, out
     image_root, annotations_file, output_dir = Path(image_root).resolve(), Path(annotations_file).resolve(), Path(output_dir).resolve()
     images, split = load_citypersons_annotations(annotations_file, dataset_split, person_class_id,
                                                  coordinate_origin, subset)
+    images = _listed(images, image_ids, lambda item: item.image_id)
     if limit is not None:
         images = images[:limit]
     manifest_path = output_dir / "manifest.json"
