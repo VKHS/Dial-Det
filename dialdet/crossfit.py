@@ -2,7 +2,7 @@
 from pathlib import Path
 import json
 import shutil
-from .data import manifest_document, atomic_json, sha256_file
+from .data import manifest_document, atomic_json, sha256_file, classify_synthetic
 from .artifacts import relative_artifact
 
 
@@ -84,14 +84,16 @@ def merge_runs(manifests, prediction_dirs, output):
     manifest = output / "manifest.json"
     retained = {key: docs[0][key] for key in ("annotations_file", "quality_mode", "num_classes", "person_class_id")
                 if key in docs[0] and docs[0].get(key) == docs[1].get(key)}
+    synthetic = any(classify_synthetic(doc) is True for doc in docs)
     atomic_json(manifest, {"schema_version": 1, "dataset": docs[0]["dataset"], **retained,
+               **({"is_synthetic": True} if synthetic else {}),
                "protocol": "public_checkpoint_crossfit_union", "risk_eligible": False, "records": entries})
     with (output / "predictions.jsonl").open("w") as stream:
         for row in merged:
             stream.write(json.dumps(row, sort_keys=True, allow_nan=False) + "\n")
     result = {"manifest": str(manifest.resolve()), "predictions": str((output / "predictions.jsonl").resolve()),
               "audited_images": len(seen), "dataset": docs[0]["dataset"],
-              "is_synthetic": (True if docs[0]["dataset"].startswith("synthetic") else
+              "is_synthetic": (True if synthetic or docs[0]["dataset"].startswith("synthetic") else
                                False if docs[0]["dataset"] in ("coco", "crowdhuman", "citypersons") else None),
               "note": "Evaluate this held-out union with the dataset's evaluator; do not average the two fold APs or miss rates."}
     atomic_json(output / "MERGE.json", result)

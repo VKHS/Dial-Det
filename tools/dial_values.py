@@ -237,8 +237,24 @@ def scalar_values(values, spec):
     return out
 
 
-def write_macros(scalars, path):
-    lines = ["\\makeatletter", "\\providecommand{\\dv}[1]{\\csname dv@#1\\endcsname}"]
+SYNTHETIC_NOTE = "Synthetic execution check: every run comes from synthetic candidates. These numbers are not detection-benchmark results."
+
+
+def mark_synthetic(output):
+    for path in sorted(Path(output).rglob("*")):
+        if path.suffix == ".dat":
+            path.write_text("# " + SYNTHETIC_NOTE + "\n" + path.read_text())
+        elif path.suffix == ".png":
+            from PIL import Image, PngImagePlugin
+            information = PngImagePlugin.PngInfo()
+            information.add_text("Description", SYNTHETIC_NOTE)
+            with Image.open(path) as image:
+                image.load()
+                image.save(path, pnginfo=information)
+
+
+def write_macros(scalars, path, synthetic=False):
+    lines = (["% " + SYNTHETIC_NOTE] if synthetic else []) + ["\\makeatletter", "\\providecommand{\\dv}[1]{\\csname dv@#1\\endcsname}"]
     for key, value in sorted(scalars.items()):
         digits = 1 if abs(value) >= 100 else 2 if abs(value) >= 1 else 3
         lines.append(f"\\expandafter\\def\\csname dv@{key}\\endcsname{{{paper(float(value), digits)}}}")
@@ -301,10 +317,11 @@ def main(argv=None):
     check_identities(values, spec, ledger)
     check_statements(values, spec, ledger)
     failures, warnings = ledger.failures(), ledger.warnings()
-    report = {"schema": "dialdet-ledger-v1", "values": str(Path(args.values).resolve()), "entries": ledger.entries,
-              "identities_failed": len(failures), "warnings": len(warnings)}
+    synthetic = values.get("is_synthetic") is True
+    report = {"schema": "dialdet-ledger-v1", "values": str(Path(args.values).resolve()), "is_synthetic": synthetic,
+              "entries": ledger.entries, "identities_failed": len(failures), "warnings": len(warnings)}
     (output / "LEDGER.json").write_text(json.dumps(report, indent=2) + "\n")
-    lines = ["# DIAL-Det value ledger", "", "| Kind | Check | Result | Detail |", "|---|---|---|---|"]
+    lines = ["# DIAL-Det value ledger", ""] + (["> " + SYNTHETIC_NOTE, ""] if synthetic else []) + ["| Kind | Check | Result | Detail |", "|---|---|---|---|"]
     lines += [f"| {e['kind']} | {e['name']} | {'pass' if e['ok'] else ('FAIL' if e['kind'] == 'identity' else 'WARN')} | {e['detail']} |"
               for e in ledger.entries]
     (output / "LEDGER.md").write_text("\n".join(lines) + "\n")
@@ -315,7 +332,7 @@ def main(argv=None):
         print(f"[LEDGER] stopped: {len(failures)} identities or orderings failed", flush=True)
         return 1
     scalars = scalar_values(values, spec)
-    write_macros(scalars, output / "values.tex")
+    write_macros(scalars, output / "values.tex", synthetic)
     (output / "values.json").write_text(json.dumps(scalars, indent=1, sort_keys=True) + "\n")
     write_blocks(values, spec, output / "data")
     tables = Path(args.values).resolve().parent / "TABLES.md"
@@ -325,6 +342,8 @@ def main(argv=None):
         command = [sys.executable, str(ROOT / "docs" / "figures" / "make_figures.py"), "--values", str(Path(args.values).resolve()),
                    "--output", str((output / "figures").resolve())]
         subprocess.run(command, check=True)
+    if synthetic:
+        mark_synthetic(output)
     print(f"[LEDGER] {len(ledger.entries)} checks, {len(warnings)} warnings, {len(scalars)} values", flush=True)
     return 0
 

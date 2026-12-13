@@ -1680,7 +1680,7 @@ def fig18_cost():
               [f"{name} {fmt(value)} ms" for name, value in PAPER_F3_STAGES])
     ax = fig.add_subplot(grid[:, 1])
     ax.axis("off")
-    tiles = [(f"{PAPER_F2_OTHER['exact_optimum_offline']}%", "audit images where the exact\noptimum was found off line"),
+    tiles = [((f"{PAPER_F2_OTHER['exact_optimum_offline']}%" if PAPER_F2_OTHER["exact_optimum_offline"] != "N/A" else "N/A"), "audit images where the exact\noptimum was found off line"),
              (f"{PAPER_F2_OTHER['miss_bound_nonvacuous']}%", "images where the matching-\naudit miss bound is non-vacuous"),
              (f"{PAPER_F3_TOTAL['enumerated_candidates']}%", "candidates in components small\nenough to enumerate"),
              (f"{PAPER_F3_TOTAL['above_8ms']}%", "images above the 8 ms\nsoft target")]
@@ -2303,7 +2303,7 @@ def apply_values(path):
         PAPER_F2_STATUS = [(name, _value(status[key], 0.), f"{fmt(_value(status[key], 0.), 2)}%")
                            for name, key in (("rounded optimum", "rounded_optimum"), ("certified within gate", "certified"),
                                              ("uncertified, S returned", "uncertified"), ("fallback to L", "fallback"))]
-        PAPER_F2_OTHER = {"exact_optimum_offline": round(_value(certificates["exact_optimum"], 0.), 1),
+        PAPER_F2_OTHER = {"exact_optimum_offline": round(certificates["offline_exact_solved_share"], 1) if certificates.get("offline_exact_solved_share") is not None else "N/A",
                           "miss_bound_nonvacuous": round(_value(certificates["miss_bound_nonvacuous"], 0.), 1),
                           "miss_bound_mean": certificates["miss_bound_mean"], "realized_misses_mean": certificates["realized_misses_mean"],
                           "uncertified_optimal": certificates["uncertified_optimal"]}

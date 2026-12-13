@@ -866,7 +866,7 @@ def dense_groups_command(args):
     models = None
     if args.decoder_models:
         from .comparison import load_decoder_models
-        models = load_decoder_models(args.decoder_models)
+        models, _ = load_decoder_models(args.decoder_models)
     return dense_group_run(args.run, args.output, tuple(args.sizes), args.overlap, args.iou, models)
 
 
@@ -1151,7 +1151,7 @@ def make_parser():
     p = commands.add_parser("dense-groups", help="Decode cliques of overlapping persons with K = b")
     p.add_argument("--run", required=True, help="RUN.json of an inference with every decoder")
     p.add_argument("--output", required=True)
-    p.add_argument("--sizes", type=int, nargs="+", default=[2, 3, 4, 5, 6])
+    p.add_argument("--sizes", type=int, nargs="+", default=[2, 3, 4, 5, 6, 7, 8])
     p.add_argument("--overlap", type=float, default=.3)
     p.add_argument("--iou", type=float, default=.5)
     p.add_argument("--decoder-models", help="Directory written by fit-decoders")

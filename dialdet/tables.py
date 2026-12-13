@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 
 from .data import CandidateRecord, atomic_json, manifest_document
-from .diagnostics import run_paths
+from .diagnostics import MILP_TOLERANCE_GRID_UNITS, run_paths
 from .evaluation_core import LOWER_IS_BETTER, image_entry, metric_function
-from .metrics import high_pressure_ids, maximum_matching
+from .metrics import audit_record, high_pressure_ids, maximum_matching
 from .risk import empirical_bernstein
 from .statistics import crossed_bootstrap, holm
 
@@ -217,6 +217,22 @@ def setting_result(spec, root, key, number=0):
         result["r_N"] = pooled_shortfall(heights, ids, counts, primary)
         result["native"] = metric_function(dataset, metric, entries(dataset, metric, records, ids, native, "native", primary))()
         result["native_invariants"] = invariant_violations(records, ids, heights, native, "native", primary, iou)
+        # Exact integer totals; score-greedy assignment is diagnostic, not official AP matching.
+        audit = []
+        for image_id in ids:
+            row = native.get(image_id, "native", primary)
+            if row is None:
+                raise ValueError(f"Missing native report for {image_id}")
+            audit.append(audit_record(records[image_id], row["selected"].tolist(), primary, "native", iou_threshold=iou))
+        sums = {field: sum(int(row[field]) for row in audit) for field in
+                ("G", "H", "Q", "C", "C_score_greedy", "candidate_absence", "capacity_loss",
+                 "allocation_shortfall", "greedy_assignment_loss")}
+        sums["total_diagnostic_misses"] = sums["G"] - sums["C_score_greedy"]
+        if sums["total_diagnostic_misses"] != sum(sums[name] for name in
+                ("candidate_absence", "capacity_loss", "allocation_shortfall", "greedy_assignment_loss")):
+            raise AssertionError("Native miss decomposition does not telescope")
+        result["native_miss_decomposition"] = {**sums, "images": len(audit), "budget": primary,
+                "iou": iou, "matching_convention": "class_consistent_nonignored_score_greedy_diagnostic_not_official_evaluator"}
     repeats, base = spec["bootstrap"]["repeats"], spec["bootstrap"]["seed"]
     for budget in sorted(budgets):
         ours = [entries(dataset, metric, records, ids, p, "dialdet", budget) for p in predictions]
@@ -435,14 +451,32 @@ def certificate_table(entries_):
     statuses = Counter(entry["certificate"]["status"] for entry in entries_)
     total = len(entries_)
     ratios = [100 * e["certificate"]["gate_ratio"] for e in entries_ if e["certificate"]["status"] not in ("rounded_optimum", "fallback")]
-    exact = [e for e in entries_ if "returned_optimal" in e["certificate"]]
+    exact = [e for e in entries_ if e["certificate"].get("optimum_solved") is True
+             and "returned_optimal" in e["certificate"]]
+    requested = [e for e in entries_ if e["certificate"].get("exact_requested") is True]
+    attempted = [e for e in entries_ if e["certificate"].get("offline_milp_attempted") is True]
+    milp_solved = [e for e in attempted if e["certificate"].get("offline_milp_solved") is True]
     certified = [e for e in exact if e["certificate"]["status"] == "certified"]
     uncertified = [e for e in exact if e["certificate"]["status"] == "uncertified"]
     positive = [e for e in entries_ if e["miss_bound"]["Q"] > 0]
+    complete = len(requested) == total
+    proven = [e for e in exact if e["certificate"].get("optimum_proof") == "integer_bounds"]
+    tolerant = [e for e in exact if e["certificate"].get("optimum_proof") == "milp_tolerance"]
+    unproven = [e for e in requested if e["certificate"].get("optimum_solved") is not True]
     return {"images": total,
             "status": {name: share(statuses.get(name, 0), total) for name in ("rounded_optimum", "certified", "uncertified", "fallback")},
             "gate_ratio_percent": dict(zip(("p50", "p90", "p99"), quantiles(ratios, (.5, .9, .99)))),
             "exact_images": len(exact), "exact_optimum": share(sum(e["certificate"]["returned_optimal"] for e in exact), len(exact)),
+            "offline_exact_solved_share": share(len(exact), total) if len(requested) == total else None,
+            "offline_exact_requested": len(requested), "offline_milp_attempted": len(attempted),
+            "offline_milp_solved": len(milp_solved), "offline_milp_solved_share": share(len(milp_solved), len(attempted)),
+            "offline_exact_definition": "optimum of the grid objective known: proven by integer bounds, or reported optimal by the offline MILP within its absolute tolerance; denominator all audit images",
+            "proven_integer_optimum": len(proven), "proven_integer_optimum_share": share(len(proven), total) if complete else None,
+            "milp_optimum_within_tolerance": len(tolerant),
+            "milp_optimum_within_tolerance_share": share(len(tolerant), total) if complete else None,
+            "incumbent_without_proof": len(unproven), "incumbent_without_proof_share": share(len(unproven), total) if complete else None,
+            "milp_tolerance_grid_units": MILP_TOLERANCE_GRID_UNITS,
+            "optimum_proof_definition": "integer_bounds: a feasible set attains the certified upper bound in exact integer arithmetic; milp_tolerance: the offline MILP ended optimal and its value holds within milp_tolerance_grid_units of the grid of 2^30; incumbent_without_proof: neither",
             "certified_gap_median": quantiles([100 * e["certificate"]["gate_ratio"] for e in certified], (.5,))[0],
             "true_gap_median": quantiles([100 * e["certificate"]["true_gap_ratio"] for e in certified], (.5,))[0],
             "uncertified_optimal": share(sum(e["certificate"]["returned_optimal"] for e in uncertified), len(uncertified)),
@@ -640,6 +674,49 @@ def diagnostic_results(spec, root):
     result = {"certificates": certificate_table(deployed) if deployed else None,
               "workload": workload_table(timing or deployed, d["soft_target_ms"]) if (timing or deployed) else None,
               "identity": {}, "oracle": {}, "corruption": {}}
+    if result["workload"] is not None and not timing:
+        # Keep structural statistics but never substitute non-dedicated timing for the A100 protocol.
+        result["workload"].update(stages_ms={}, total_ms={"mean": None, "p99": None, "max": None},
+                                  above_soft_target=None, timed_images=0)
+    # Compare rho=0 and rho=.08 only for paired, registered populations with the same model and evidence.
+    price_rows = read_jsonl(study.path("mechanism_diagnostics", variant="no_price", seed=seed))
+    if deployed and price_rows:
+        full_run = study.path("run", export=focal, seed=seed)
+        no_price_run = study.path("mechanism", variant="no_price", export=focal, seed=seed)
+        fm, fp, fr = run_paths(full_run)
+        pm, pp, pr = run_paths(no_price_run)
+        fi = json.loads((fp / "INFERENCE.json").read_text())
+        pi = json.loads((pp / "INFERENCE.json").read_text())
+        if fr["manifest_sha256"] != pr["manifest_sha256"] or fi["checkpoint_sha256"] != pi["checkpoint_sha256"]:
+            raise ValueError("Price comparison needs identical candidate manifest and checkpoint")
+        fs, ps = dict(fi["solver"]), dict(pi["solver"])
+        if fs.pop("rho") != .08 or ps.pop("rho") != 0 or fs != ps:
+            raise ValueError("Price comparison changes more than rho")
+        left = {str(e["image_id"]): e for e in deployed}
+        right = {str(e["image_id"]): e for e in price_rows}
+        if set(left) != set(right) or len(left) != len(deployed) or len(right) != len(price_rows):
+            raise ValueError("Price comparison population mismatch")
+        if any(a["K"] != b["K"] or a["miss_bound"]["Q"] != b["miss_bound"]["Q"]
+               for a, b in ((left[k], right[k]) for k in left)):
+            raise ValueError("Price comparison budgets or attainability differ")
+        # Re-read per-image evidence arrays and require identical quality/affinity/mass.
+        def primary(directory):
+            return {str(r["image_id"]): r for r in read_jsonl(directory / "predictions.jsonl")
+                    if r["method"] == "dialdet" and int(r["K"]) == spec["primary_budget"]}
+        lp, rp = primary(fp), primary(pp)
+        if set(lp) != set(left) or set(rp) != set(right):
+            raise ValueError("Price comparison prediction coverage mismatch")
+        for key in left:
+            with np.load(fp / lp[key]["evidence"], allow_pickle=False) as a, np.load(pp / rp[key]["evidence"], allow_pickle=False) as b:
+                if any(not np.array_equal(a[field], b[field]) for field in ("candidate_ids", "q", "r", "d")):
+                    raise ValueError("Price comparison evidence differs: " + key)
+        unmatched = lambda e: int(e["identity"]["selected"]) - int(e["miss_bound"]["C"])
+        full_count = sum(unmatched(e) for e in left.values())
+        zero_count = sum(unmatched(e) for e in right.values())
+        result["price_unmatched"] = {"images": len(left), "seed": seed, "budget": spec["primary_budget"],
+                "full_count": full_count, "no_price_count": zero_count,
+                "difference_per_image": (zero_count-full_count)/len(left),
+                "definition": "selected minus maximum matching; rho=0 minus rho=.08; fixed evidence"}
     for variant in d["identity_variants"]:
         path = (study.path("diagnostics", export=focal, seed=seed) if variant == "full"
                 else study.path("mechanism_diagnostics", variant=variant, seed=seed))
@@ -647,8 +724,10 @@ def diagnostic_results(spec, root):
         if rows:
             result["identity"][variant] = identity_table(rows)
     if deployed and "oracle" in deployed[0]:
-        result["oracle"] = {name: outcome_shortfall([e["oracle"][name] for e in deployed]) for name in d["oracles"]}
-        result["oracle_misses"] = {name: outcome_misses([e["oracle"][name] for e in deployed]) for name in d["oracles"]}
+        complete_oracles = [name for name in d["oracles"] if all(name in e.get("oracle", {}) for e in deployed)]
+        result["oracle"] = {name: outcome_shortfall([e["oracle"][name] for e in deployed]) for name in complete_oracles}
+        result["oracle_misses"] = {name: outcome_misses([e["oracle"][name] for e in deployed]) for name in complete_oracles}
+        result["oracle_exact_solved_images"] = sum(e.get("oracle_exact_solved") is True for e in deployed)
     for label, variant in d["corruption_variants"].items():
         path = (study.path("diagnostics", export=focal, seed=seed) if variant == "full"
                 else study.path("mechanism_diagnostics", variant=variant, seed=seed))
@@ -763,7 +842,11 @@ def render_extended(results, spec):
                 ["Uncertified, S returned", "audit images", f"{paper(s['uncertified'], 2)}%"],
                 ["Fallback to L", "audit images", f"{paper(s['fallback'], 2)}%"],
                 ["Gate ratio p50 / p90 / p99", "images not rounded optima", f"{paper(g['p50'])} / {paper(g['p90'])} / {paper(g['p99'], 1)}%"],
-                ["Exact optimum by (D.1)", f"{cert['exact_images']} audit images", f"{paper(cert['exact_optimum'], 1)}%"],
+                ["Exact optimum obtained off line by (D.1)", "audit images", f"{paper(cert['offline_exact_solved_share'], 1)}%"],
+                ["Of these, proven by integer bounds", "audit images", f"{paper(cert['proven_integer_optimum_share'], 1)}%"],
+                ["Of these, from the MILP within its tolerance", "audit images", f"{paper(cert['milp_optimum_within_tolerance_share'], 1)}%"],
+                ["Incumbent without proof of optimality", "audit images", f"{paper(cert['incumbent_without_proof_share'], 2)}%"],
+                ["Returned set optimal", "images with an exact optimum", f"{paper(cert['exact_optimum'], 1)}%"],
                 ["Certified gap vs. true gap, median", "certified images", f"{paper(cert['certified_gap_median'])} vs. {paper(cert['true_gap_median'])}%"],
                 ["Returned set optimal", "uncertified images", f"{paper(cert['uncertified_optimal'], 0)}%"],
                 ["Miss bound (C.6) non-vacuous", "audit images with Q > 0", f"{paper(cert['miss_bound_nonvacuous'], 1)}%"],
@@ -906,7 +989,23 @@ def latex(table):
     return "\n".join(lines) + "\n"
 
 
-def write_tables(tables, output):
+SYNTHETIC_NOTE = "Synthetic execution check: every run comes from synthetic candidates. These numbers are not detection-benchmark results."
+
+
+def synthetic_runs(root):
+    for path in sorted(Path(root).rglob("RUN.json")):
+        if ".previous_" in str(path):
+            continue
+        try:
+            document = json.loads(path.read_text())
+        except ValueError:
+            continue
+        if isinstance(document, dict) and document.get("is_synthetic") is True:
+            return True
+    return False
+
+
+def write_tables(tables, output, synthetic=False):
     output = Path(output)
     for folder in ("csv", "latex"):
         (output / folder).mkdir(parents=True, exist_ok=True)
@@ -915,8 +1014,9 @@ def write_tables(tables, output):
             writer = csv.writer(stream)
             writer.writerow(table["header"])
             writer.writerows(table["rows"])
-        (output / "latex" / f"{table['id']}.tex").write_text(latex(table))
-    (output / "TABLES.md").write_text("# DIAL-Det tables\n\n" + "\n".join(markdown(table) for table in tables))
+        (output / "latex" / f"{table['id']}.tex").write_text(("% " + SYNTHETIC_NOTE + "\n" if synthetic else "") + latex(table))
+    (output / "TABLES.md").write_text("# DIAL-Det tables\n\n" + ("> " + SYNTHETIC_NOTE + "\n\n" if synthetic else "")
+                                      + "\n".join(markdown(table) for table in tables))
 
 
 def _setting_worker(arguments):
@@ -954,7 +1054,8 @@ def make_tables(root, output, specification=None, workers=1, only=None, log=prin
             settings.append(_setting_worker(job))
             log(f"[TABLES] setting {job[2]} done", flush=True)
     settings = [row for row in settings if row]
-    results = {"schema": "dialdet-table-values-v1", "runs": str(Path(root).resolve()), "settings": settings}
+    synthetic = synthetic_runs(root)
+    results = {"schema": "dialdet-table-values-v1", "runs": str(Path(root).resolve()), "is_synthetic": synthetic, "settings": settings}
     results["table1"] = table1(settings, spec)
     results["regression"] = regression(settings, spec)
     log("[TABLES] Table 1 and the heterogeneity regression done", flush=True)
@@ -976,8 +1077,8 @@ def make_tables(root, output, specification=None, workers=1, only=None, log=prin
         tables.append(record_table)
     results = clean(results)
     atomic_json(output / "tables.json", results)
-    write_tables(tables, output)
+    write_tables(tables, output, synthetic)
     summary = {"tables": [table["id"] for table in tables], "output": str(output.resolve()),
-               "settings": len(settings)}
+               "settings": len(settings), "is_synthetic": synthetic}
     atomic_json(output / "TABLES.json", summary)
     return summary

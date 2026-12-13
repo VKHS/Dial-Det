@@ -8,7 +8,7 @@ import time
 import numpy as np
 
 from .audit_bound import matching_miss_bound
-from .data import CandidateRecord, assignment_targets, atomic_json, bbox_iou, load_manifest, manifest_document
+from .data import CandidateRecord, assignment_targets, atomic_json, bbox_iou, classify_synthetic, load_manifest, manifest_document
 from .metrics import maximum_matching
 from .objective import GRID_SCALE, build_objective
 from .solver import SolverConfig, allocate
@@ -24,6 +24,12 @@ def run_paths(path):
         path = path / "RUN.json"
     document = json.loads(path.read_text())
     return Path(document["manifest"]), Path(document["predictions"]), document
+
+
+def run_synthetic(document, manifest):
+    if "is_synthetic" in document:
+        return document["is_synthetic"] is True
+    return classify_synthetic(manifest_document(manifest)) is True
 
 
 def read_rows(directory):
@@ -207,22 +213,45 @@ def exact_optimum(objective, budget, time_limit=120.):
             "message": str(result.message)}
 
 
+MILP_TOLERANCE_GRID_UNITS = int(1e-6 * GRID_SCALE) + 1
+
+
 def certificate_statistics(certificate, selected, objective=None, budget=None, exact=False, time_limit=120.):
     if not certificate:
-        return {"status": "fallback"}
+        return {"status": "fallback", "exact_requested": bool(exact), "optimum_solved": False,
+                "offline_milp_attempted": False, "offline_milp_solved": False}
     result = {"status": certificate["status"], "lower": int(certificate["lower_grid"]),
-              "upper": int(certificate["upper_grid"]), "gate_ratio": float(gate_ratio(certificate))}
+              "upper": int(certificate["upper_grid"]), "gate_ratio": float(gate_ratio(certificate)),
+              "exact_requested": bool(exact), "optimum_solved": False,
+              "offline_milp_attempted": False, "offline_milp_solved": False}
     if exact and objective is not None:
         returned = int(objective.value(selected))
         if certificate["upper_grid"] == certificate["lower_grid"]:
-            result.update(optimum=returned, optimum_solved=True, returned_optimal=True, true_gap_ratio=0.)
+            if returned != int(certificate["lower_grid"]):
+                raise ValueError("Returned objective differs from the equal certificate bounds")
+            result.update(optimum=returned, optimum_solved=True, returned_optimal=True, true_gap_ratio=0.,
+                          optimum_source="equal_certificate_bounds", optimum_proof="integer_bounds",
+                          optimum_tolerance_grid_units=0)
         else:
+            result["offline_milp_attempted"] = True
             solved = exact_optimum(objective, budget, time_limit)
+            result["offline_milp_solved"] = bool(solved["optimal"] and solved["value"] is not None)
             if solved["value"] is not None:
-                optimum = max(int(solved["value"]), returned)
+                result["offline_incumbent"] = int(solved["value"])
+                if result["offline_incumbent"] > int(certificate["upper_grid"]):
+                    raise ValueError("Offline incumbent exceeds the certified upper bound")
+            if result["offline_milp_solved"]:
+                optimum = int(solved["value"])
+                if optimum < returned:
+                    if returned - optimum > MILP_TOLERANCE_GRID_UNITS:
+                        raise ValueError("MILP claimed optimum below a feasible returned objective")
+                    optimum = returned
                 scale = max(2 * certificate["upper_grid"] + certificate["epsilon_twice_grid_units"], 2 * GRID_SCALE)
-                result.update(optimum=optimum, optimum_solved=solved["optimal"], returned_optimal=returned >= optimum,
-                              true_gap_ratio=2 * (optimum - returned) / scale)
+                proven = optimum == int(certificate["upper_grid"])
+                result.update(optimum=optimum, optimum_solved=True, returned_optimal=returned == optimum,
+                              true_gap_ratio=2 * (optimum - returned) / scale, optimum_source="milp",
+                              optimum_proof="integer_bounds" if proven else "milp_tolerance",
+                              optimum_tolerance_grid_units=0 if proven else MILP_TOLERANCE_GRID_UNITS)
     return result
 
 
@@ -298,7 +327,7 @@ def _matched(record, selected, budget, iou=.5):
 
 def diagnose_run(run, output, budget=100, exact=False, oracles=False, corruption=(), iou=.5,
                  time_limit=120., limit=None, log=print):
-    manifest, directory, _ = run_paths(run)
+    manifest, directory, registered = run_paths(run)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     records = {record.image_id: record for record in load_manifest(manifest, "audit")}
@@ -348,7 +377,9 @@ def diagnose_run(run, output, budget=100, exact=False, oracles=False, corruption
                 qv, rv = oracle_evidence(record, evidence, quality_mode, iou)["both"]
                 solved = exact_optimum(build_objective(qv, rv, config, np.ones(len(qv)) if unit_mass else None),
                                        budget, time_limit)
-                outcome["both_exact"] = _matched(record, solved["selected"] or [], budget, iou)
+                entry["oracle_exact_solved"] = bool(solved["optimal"] and solved["selected"] is not None)
+                if entry["oracle_exact_solved"]:
+                    outcome["both_exact"] = _matched(record, solved["selected"], budget, iou)
                 entry["oracle"] = outcome
             if corruption:
                 entry["corruption"] = {}
@@ -363,7 +394,8 @@ def diagnose_run(run, output, budget=100, exact=False, oracles=False, corruption
     summary = {"schema": "dialdet-diagnostics-v1", "run": str(Path(run).resolve()), "images": len(ids),
                "K": budget, "budgets": budgets, "exact": bool(exact), "oracles": bool(oracles),
                "corruption": [float(value) for value in corruption], "solver": config.__dict__,
-               "quality_mode": quality_mode, "diagnostics": str(destination.resolve())}
+               "quality_mode": quality_mode, "diagnostics": str(destination.resolve()),
+               "is_synthetic": run_synthetic(registered, manifest)}
     atomic_json(output / "DIAGNOSTICS.json", summary)
     return summary
 
@@ -404,9 +436,9 @@ def subset_record(record, indices, persons=None):
                            dict(record.metadata))
 
 
-def dense_group_run(run, output, sizes=(2, 3, 4, 5, 6), overlap=.3, iou=.5, models=None, log=print):
+def dense_group_run(run, output, sizes=(2, 3, 4, 5, 6, 7, 8), overlap=.3, iou=.5, models=None, log=print):
     from .decoders import prepare as prepare_decoder, select as select_decoder
-    manifest, directory, _ = run_paths(run)
+    manifest, directory, registered = run_paths(run)
     summary = json.loads((directory / "INFERENCE.json").read_text())
     config = SolverConfig(**summary["solver"])
     configurations = summary.get("decoder_configurations", {})
@@ -444,7 +476,8 @@ def dense_group_run(run, output, sizes=(2, 3, 4, 5, 6), overlap=.3, iou=.5, mode
     table = {size: {method: {"groups": len(values), "matched_share": float(np.mean(values)) if values else None}
                     for method, values in entries.items()} for size, entries in results.items()}
     document = {"schema": "dialdet-dense-groups-v1", "run": str(Path(run).resolve()), "overlap": overlap,
-                "sizes": list(sizes), "methods": methods, "results": table}
+                "sizes": list(sizes), "methods": methods, "results": table,
+                "is_synthetic": run_synthetic(registered, manifest)}
     atomic_json(Path(output) / "DENSE_GROUPS.json", document)
     return document
 
@@ -495,6 +528,7 @@ def clone_run(manifest, checkpoint, output, copies=(1, 2, 4, 8), budget=100, uni
               "checkpoint": str(Path(checkpoint).resolve()), "metric": metric, "K": budget,
               "unit_mass": bool(unit_mass), "images": len(records), "values": values,
               "differences": {key: value - base for key, value in values.items()}, "solver": config.__dict__,
+              "is_synthetic": classify_synthetic(manifest_document(manifest), records) is True,
               "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
     atomic_json(Path(output) / "CLONE.json", result)
     return result

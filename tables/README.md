@@ -21,7 +21,7 @@ tail -f <logs>/dialdet_tables_<jobid>.err
 | `comparison` | `fit-decoders`, `tune-decoders --in-process`, `infer --decoders all --precision fp16` on one pinned core | `runs/comparison/<export>/seed<s>/` |
 | `risk` | `collect-risk`, `score-family`, and `risk-report` when `RISK_PROVENANCE` names the provenance file | `runs/risk/` |
 | `timing` | `infer --precision fp16 --warmup 20` on one pinned core | `runs/timing/<export>/` |
-| `diagnostics` | `diagnose`; the deployed seed adds `--exact --oracles --corruption` | `diagnostics/diagnostics.jsonl` per run |
+| `diagnostics` | `diagnose`; the deployed seed adds `--exact --oracles --corruption`; the $\rho = 0$ run of the deployed seed is diagnosed for the price comparison | `diagnostics/diagnostics.jsonl` per run |
 | `clone` | `clone-test` for unnormalized coverage, $\beta = 0$ and DIAL-Det | `runs/clone/<variant>/seed<s>/CLONE.json` |
 | `dense` | `dense-groups` with every decoder under its tuned configuration | `runs/dense/seed<s>/DENSE_GROUPS.json` |
 | `tables` | `make-tables` | `tables/TABLES.md`, `tables.json`, `csv/`, `latex/` |
@@ -38,12 +38,12 @@ tail -f <logs>/dialdet_tables_<jobid>.err
 | Table 2 | `comparison`, `timing` | `table2`: AP50 with native and with each method's own scores, MR⁻², JI, decode time, COCO AP on YOLOv8n and Faster R-CNN; External family |
 | Table B2, E2, E3, D1 | configurations and code | `table_spec_rows`, `certificate_record_table`: constants of `configs/ablations/full.json`, the 24 configurations of every decoder grid, the test families, the fields of an exported certificate |
 | Table F1 | `risk` | `risk_results`: empirical-Bernstein bound (9) with $J = 48$ for every configuration, the development-AP maximizer among the feasible pairs, the HP quintile, audit means |
-| Table F2 | `diagnostics` of the deployed seed | `certificate_table`: status shares, gate ratio, exact optimum by (D.1), certified against true gap, miss bound (C.6) |
+| Table F2 | `diagnostics` of the deployed seed | `certificate_table`: status shares, gate ratio, exact optimum by (D.1) with its kind of proof (integer bounds or MILP tolerance), certified against true gap, miss bound (C.6) |
 | Table F3 | `timing` | `workload_table`: candidates, support edges, retained edges, components, enumeration, splits, LPs, stage times, total and share above 8 ms |
 | Table F4 | `diagnostics` of the full model and of −R, −T, −M | `identity_table`: pair recall, fragmentation, bridging, merges, splits, log-mass error, mass-robust exchanges |
 | Table F5 | `diagnostics` of every seed, `settings` | `budget_table`: binding and full shares, admissions, replacements, refill rate; gains on CrowdHuman and COCO-HP |
 | Table F6 | `settings` | per-seed $L$, $S$, $\Delta_{100}$, $\Delta_{10}$ of the focal setting with mean and SD |
-| Sec. 3 and Figs. 3–5 | `mechanisms`, `diagnostics`, `clone`, `dense` | factorial cells and Mechanism family, oracle sequence, corruption curves, clone test, dense-group test, heterogeneity regression and the leave-focal-out prediction |
+| Sec. 3 and Figs. 3–5 | `native`, `mechanisms`, `diagnostics`, `clone`, `dense` | native miss counts of Eq. (1), factorial cells and Mechanism family, price comparison at $\rho = 0$, oracle sequence, corruption curves up to a share of .3, clone test, dense-group test for groups of two to eight, heterogeneity regression and the leave-focal-out prediction |
 
 The definitions follow Table E1; [`dialdet/diagnostics.py`](../dialdet/diagnostics.py) computes the per-image quantities and [`dialdet/tables.py`](../dialdet/tables.py) pools them.
 
@@ -58,6 +58,14 @@ python tools/dial_values.py --values tables/tables.json --output ledger
 ```
 
 The ledger stops when an identity or an ordering fails: $|G| \ge H \ge Q \ge C \ge C_{ev}$ for the native decoder, $L$ and $S$; $\Delta = S - L$; the factorial's full cell against Table 1; the mass-loss removal against the mass-loss contrast; the oracle's first bar and the corruption origins against the focal $Q - C$; status shares summing to one; stage times summing to the total; bound (9) recomputed; the $K = 2$ boundary of Proposition 2(b) against enumeration and the closed form (C.3). It warns when a reported outcome changes: a risk bound above its target, the leave-focal-out prediction outside its 95% interval, or a statement of Sec. 3 or Appendix F. It then writes `values.tex` (`\dv{table1.coco_yolov8n.K100.delta}` and every other value), the data blocks of the plots and the six result figures through `docs/figures/make_figures.py --values`.
+
+## Certificate replay
+
+```bash
+python tools/check_certificates.py <outputs>/dialdet_tables/tables --report certificates.json
+```
+
+The tool replays every certificate file of the job folder with `dialdet.certificate.check_certificate`, which needs no encoder and no LP solver, and counts the results per run and per status. [`tools/audit_run.py`](../tools/audit_run.py) replays 25 certificates per folder.
 
 ## Local check
 

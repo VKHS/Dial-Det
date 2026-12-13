@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .comparison import in_process_scorer
-from .data import atomic_json, load_manifest, manifest_document, sha256_file
+from .data import atomic_json, classify_synthetic, load_manifest, manifest_document, sha256_file
 from .solver import SolverConfig, allocate, greedy_allocate
 
 
@@ -61,9 +61,13 @@ def register_run(manifest, predictions, output):
     manifest, predictions = Path(manifest).resolve(), Path(predictions).resolve()
     if not (predictions / "predictions.jsonl").exists():
         raise FileNotFoundError(f"{predictions} holds no predictions.jsonl")
-    manifest_document(manifest)
+    synthetic = classify_synthetic(manifest_document(manifest)) is True
+    for name in ("INFERENCE.json", "MERGE.json"):
+        if (predictions / name).is_file() and json.loads((predictions / name).read_text()).get("is_synthetic") is True:
+            synthetic = True
     document = {"schema": "dialdet-run-v1", "manifest": str(manifest), "predictions": str(predictions),
-                "manifest_sha256": sha256_file(manifest), "predictions_sha256": sha256_file(predictions / "predictions.jsonl")}
+                "manifest_sha256": sha256_file(manifest), "predictions_sha256": sha256_file(predictions / "predictions.jsonl"),
+                "is_synthetic": synthetic}
     target = Path(output) / "RUN.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_json(target, document)

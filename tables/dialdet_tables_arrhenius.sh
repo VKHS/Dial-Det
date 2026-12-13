@@ -45,7 +45,7 @@ SEEDS="${SEEDS:-1 2 3 4 5}"
 DEPLOYED_SEED="${DEPLOYED_SEED:-1}"
 EPOCHS="${EPOCHS:-30}"
 BUDGETS="${BUDGETS:-10 25 50 100 200}"
-CORRUPTION="${CORRUPTION:-0 0.05 0.1 0.2}"
+CORRUPTION="${CORRUPTION:-0 0.05 0.1 0.2 0.3}"
 EXPORTS="${EXPORTS:-}"
 TABLE_WORKERS="${TABLE_WORKERS:-8}"
 WARMUP="${WARMUP:-20}"
@@ -275,8 +275,10 @@ if stage mechanisms; then
       else
         mkdir -p "$out"
         config="$out/solver.json"
+        recorded="$(dirname "$(dirname "$model")")/inference/INFERENCE.json"
+        require "$recorded" "inference record of encoder $encoder, seed $seed"
         "$PYTHON" -c 'import json,sys; s=json.load(open(sys.argv[1]))["solver"]; s.update(json.loads(sys.argv[2])); json.dump({"solver": s}, open(sys.argv[3], "w"), indent=2)' \
-          "$DEPLOYED_CONFIG" "$solver" "$config" < /dev/null
+          "$recorded" "$solver" "$config" < /dev/null
       fi
       retire "$out/inference"
       dial infer --manifest "$FOCAL" --checkpoint "$model" --config "$config" "${mass[@]}" --budgets 100 \
@@ -380,6 +382,7 @@ if stage diagnostics; then
   # shellcheck disable=SC2086
   diagnose_once "$RUNS/mechanisms/no_transitivity/seed$DEPLOYED_SEED/registered/RUN.json" \
     "$RUNS/mechanisms/no_transitivity/seed$DEPLOYED_SEED/diagnostics" --corruption $CORRUPTION
+  diagnose_once "$RUNS/mechanisms/no_price/seed$DEPLOYED_SEED/registered/RUN.json" "$RUNS/mechanisms/no_price/seed$DEPLOYED_SEED/diagnostics"
   diagnose_once "$RUNS/timing/$FOCAL_EXPORT/registered/RUN.json" "$RUNS/timing/$FOCAL_EXPORT/diagnostics"
 fi
 
@@ -417,7 +420,7 @@ if stage dense; then
     require "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/registered/RUN.json" "Table 2 run of seed $seed (stage comparison)"
     retire "$out"
     dial dense-groups --run "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/registered/RUN.json" \
-      --decoder-models "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/run/decoder_models" --output "$out" < /dev/null
+      --sizes 2 3 4 5 6 7 8 --decoder-models "$RUNS/comparison/$FOCAL_EXPORT/seed$seed/run/decoder_models" --output "$out" < /dev/null
   done
 fi
 
@@ -440,6 +443,9 @@ fi
 echo "[STAGE 13/13] pack"
 if stage pack; then
   TAG="${OUT_TAG}_${RUN_NAME}_${RUN_ID}"
+  if [ -f "$RUN_DIR/tables/tables.json" ] && "$PYTHON" -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("is_synthetic") is True else 1)' "$RUN_DIR/tables/tables.json" < /dev/null; then
+    TAG="SYNTHETIC_$TAG"
+  fi
   MINIMAL="$RUN_DIR/minimal"
   retire "$MINIMAL"
   mkdir -p "$MINIMAL"
