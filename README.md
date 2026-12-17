@@ -439,6 +439,16 @@ The release checker also verifies package hashes, imports, CLI routing and shell
 python scripts/release_check.py --neural --output ../dialdet_release_check
 ```
 
+#### Synthetic
+
+[Two compact examples](validation/synthetic/README.md) check the allocation step of Algorithm 1. The script replays each certificate and independently scores every feasible subset under the rounded objective in Eq. (3).
+
+```bash
+python validation/synthetic/verify.py
+```
+
+One example fills both available slots. The other selects three candidates with a budget of ten, illustrating why the budget is an upper bound. See also the [synthetic job verification tools](tools/artifact_validation/README.md).
+
 ### Start a COCO study
 
 Export a real frozen candidate pool using your images, annotations and compatible detector checkpoint:
