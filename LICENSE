@@ -1,21 +1,54 @@
-MIT License
+DIAL-Det License
+All Rights Reserved
 
 Copyright (c) 2026 Abdolvahab Khalili Sadaghiani
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Scope. "Work" means everything in this repository, in whole and in part:
+source code, job scripts, configurations, tests, data, role lists, run
+records, certificates, tables, figures, documentation and the technical
+appendices. These terms apply to this version of the Work and to every later
+version.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. Rights reserved. All rights in the Work are reserved, including copyright
+and the exclusive right in its tables, databases and other compilations of
+data (Section 49 of the Swedish Copyright Act, 1960:729; Directive 96/9/EC).
+Public access to the repository grants no right beyond Section 3.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+3. Peer review. The reviewers, area chairs, editors and program committee
+members who assess the associated paper, "DIAL-Det: Learning Identity Mass for
+Budgeted Detection Allocation", may download the Work and run it for that
+assessment only. They delete their copies when the assessment ends.
+
+4. Written permission. Every other use requires the prior written permission
+of the copyright holder. This includes:
+   (a) downloading, copying, publishing, distributing, sublicensing or
+       selling the Work;
+   (b) modifying, translating or porting the Work, or building it into other
+       software, models, data sets or publications;
+   (c) using the Work in research, teaching, benchmarks, products or
+       services;
+   (d) using the Work to train, fine-tune, distill or evaluate
+       machine-learning models;
+   (e) removing or changing a copyright notice, the author's name or these
+       terms.
+
+5. Text and data mining. The copyright holder expressly reserves all text and
+data mining of the Work under Article 4(3) of Directive (EU) 2019/790 and the
+national laws that implement it.
+
+6. Rights defined elsewhere. Rights that mandatory law gives to everyone, such
+as quotation, and rights that the GitHub Terms of Service give in a public
+repository apply as those sources define them. Third-party material keeps its
+own terms: the qualitative panels are drawn on COCO val2017 photographs, which
+keep the licenses they have in COCO, and these terms claim no right in the
+photographs.
+
+7. Breach. A use outside these terms ends the permission of Section 3 for that
+user, who must delete all copies of the Work.
+
+8. Warranty and liability. The Work is provided "as is", without warranty of
+any kind, express or implied. To the extent permitted by law, the copyright
+holder is not liable for any claim or damage arising from the Work or its use.
+
+9. Law and contact. Swedish law governs these terms. Requests for permission go
+to the copyright holder at https://github.com/VKHS/Dial-Det/issues.
