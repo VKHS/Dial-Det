@@ -1,5 +1,7 @@
 # Contributing to DIAL-Det
 
+DIAL-Det is under an [all-rights-reserved license](LICENSE). Agree on a change with the copyright holder in an issue before copying or modifying the code.
+
 Contributions should make DIAL-Det easier to inspect, execute and reproduce. Start with [the method guide](docs/METHOD.md), [implementation map](docs/IMPLEMENTATION_STATUS.md), and [reviewer guide](docs/REVIEWER_GUIDE.md). Preserve the mathematical contract, frozen candidate interface, data-role separation and traceability of reported results.
 
 ## Propose a focused change

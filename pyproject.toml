@@ -7,7 +7,7 @@ name = "dialdet"
 version = "1.0.0"
 description = "Identity-mass learning and checked allocation for budgeted object detection"
 readme = "README.md"
-license = "MIT"
+license = "LicenseRef-Proprietary"
 license-files = ["LICENSE"]
 authors = [{name = "Abdolvahab Khalili Sadaghiani"}]
 requires-python = ">=3.10"
