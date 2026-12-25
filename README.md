@@ -526,7 +526,7 @@ The script recomputes the analytic values quoted in the paper from `dialdet.obje
 
 ## License
 
-© 2026 Abdolvahab Khalili Sadaghiani. All rights reserved. The [license](LICENSE) covers the code, configurations, data, run records, documentation, figures and technical appendices, [`docs/Dial_Det_appendices.pdf`](docs/Dial_Det_appendices.pdf). The reviewers, area chairs, editors and program committee members who assess the paper may download the repository and run it for that assessment. Every other use, including copying, modification, redistribution and machine-learning training, requires written permission. The qualitative panels in [`docs/figures/qualitative/`](docs/figures/qualitative) are drawn on COCO val2017 images, which keep the licenses of their COCO images.
+© 2026 Abdolvahab Khalili Sadaghiani. The technical appendices, [`docs/Dial_Det_appendices.pdf`](docs/Dial_Det_appendices.pdf), are © 2026 Abdolvahab Khalili Sadaghiani and Jose Nunez-Yanez. All rights reserved. The [license](LICENSE) covers the code, configurations, data, run records, documentation, figures and appendices. The reviewers, area chairs, editors and program committee members who assess the paper may download the repository and run it for that assessment. Every other use, including copying, modification, redistribution and machine-learning training, requires written permission. The qualitative panels in [`docs/figures/qualitative/`](docs/figures/qualitative) are drawn on COCO val2017 images, which keep the licenses of their COCO images.
 
 ## Author
 
